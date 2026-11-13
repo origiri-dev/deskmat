@@ -1,0 +1,82 @@
+[workspace]
+resolver = "3"
+
+members = [
+  "apps/cli",
+  "apps/desktop",
+  "apps/settings",
+  "crates/deskmat-core",
+  "crates/deskmat-ipc",
+  "crates/deskmat-platform",
+  "crates/deskmat-services",
+  "crates/deskmat-ui",
+]
+
+default-members = ["apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+authors = ["Origiri Developers"]
+
+[workspace.dependencies]
+# Internal workspace crates
+deskmat-core = { path = "crates/deskmat-core" }
+deskmat-ipc = { path = "crates/deskmat-ipc" }
+deskmat-platform = { path = "crates/deskmat-platform" }
+deskmat-services = { path = "crates/deskmat-services" }
+deskmat-ui = { path = "crates/deskmat-ui" }
+
+# Origiri Frameworks
+origiri = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri" }
+origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri-build" }
+origiri-theme = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri-theme", features = [
+  "os",
+] }
+origiri-icons = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri-icons" }
+
+# Slint GUI toolkit (software renderer)
+slint = { version = "1.19", default-features = false, features = [
+  "renderer-software",
+  "compat-1-2",
+  "std",
+] }
+slint-build = "1.19"
+i-slint-core = "1.19"
+
+# Wayland & Layer Shell
+calloop = "0.13"
+calloop-wayland-source = "0.3"
+smithay-client-toolkit = { version = "0.19", default-features = false, features = [
+  "calloop",
+  "xkbcommon",
+] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+# Async, System & Utilities
+anyhow = "1"
+thiserror = "2"
+tokio = { version = "1.29", features = ["full"] }
+tokio-util = { version = "0.7" }
+futures-util = { version = "0.3" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1.1"
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+clap = { version = "4.6", features = ["derive"] }
+directories = "6.0"
+zbus = { version = "5.5", default-features = false, features = ["tokio"] }
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

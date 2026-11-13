@@ -1,0 +1,12 @@
+[package]
+name = "deskmatctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+deskmat-ipc = { workspace = true }
+tokio = { workspace = true }

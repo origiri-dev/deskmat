@@ -1,0 +1,8 @@
+[book]
+title = "shlo docs"
+lang = "en"
+dest = "dist"
+
+[build]
+base = "/shlo"
+kinds = ["*", "!config", "!index"]

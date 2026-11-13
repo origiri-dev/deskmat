@@ -1,0 +1,22 @@
+[package]
+name = "deskmat-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+build = "build.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+deskmat-core = { workspace = true }
+deskmat-ipc = { workspace = true }
+origiri = { workspace = true }
+origiri-theme = { workspace = true }
+slint = { workspace = true, features = ["backend-winit-wayland", "renderer-software"] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[build-dependencies]
+origiri-build = { workspace = true }
+slint-build = { workspace = true }

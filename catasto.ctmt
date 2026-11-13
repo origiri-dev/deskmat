@@ -1,0 +1,28 @@
+::kind(catasto, version: "0.1.0")
+::upstream(
+  origiri:      catasto.git("https://github.com/kakusika/commonfiles.git", rev: main, path: origiri)
+  vocabularies: catasto.git("https://github.com/tomet-lang/vocabularies.git", rev: main, path: vocabularies)
+  fs_catasto:   catasto.git("https://github.com/tomet-lang/fs-catasto.git", rev: main, path: "tmtroot/schema")
+)
+
+// --- Schema ---
+"tmtroot/schema/" {
+  "catasto@0.1.0.vocabulary.tmt": catasto.upstream(fs_catasto, path: "catasto@0.1.0.vocabulary.tmt")
+  "catasto@0.1.0.blueprint.ctmt": catasto.upstream(fs_catasto, path: "catasto@0.1.0.blueprint.ctmt")
+  "rust@0.1.0.vocabulary.tmt":    catasto.upstream(vocabularies, path: "rust/rust@0.1.0.vocabulary.tmt")
+  "writ@0.1.0.vocabulary.tmt":    catasto.upstream(vocabularies, path: "writ/writ@0.1.0.vocabulary.tmt")
+}
+// --- Nix ---
+"flake.nix": catasto.upstream(origiri, path: "flake.nix")
+"nix/" {
+  "formatter.nix": catasto.upstream(origiri, path: "nix/formatter.nix")
+  "base.nix":      catasto.upstream(origiri, path: "nix/base.nix")
+  "dev.nix":       catasto.upstream(origiri, path: "nix/dev.nix")
+}
+
+// --- Common Files ---
+".envrc":            catasto.upstream(origiri, path: ".envrc")
+".gitattributes":    catasto.upstream(origiri, path: ".gitattributes")
+".editorconfig":     catasto.upstream(origiri, path: ".editorconfig")
+".gitignore":        catasto.upstream(origiri, path: ".gitignore")
+"vault.ctmt":        catasto.upstream(origiri, path: "vault.config.tmt")

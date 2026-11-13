@@ -1,0 +1,227 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { ActionButton } from "@origiri/widgets.slint";
+
+export { Tokens }
+
+component SettingNumberRow inherits HorizontalLayout {
+    in property <string> label: "";
+    in-out property <string> value: "";
+
+    spacing: Tokens.spacing-medium;
+    alignment: space-between;
+
+    Text {
+        text: root.label;
+        color: Tokens.text-primary;
+        font-size: Tokens.font-size-small;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        width: 96px;
+        height: Tokens.control-height;
+        background: Tokens.surface-raised;
+        border-radius: Tokens.corner-radius;
+        border-width: Tokens.border-width;
+        border-color: Tokens.on(Ground.surface).border;
+
+        TextInput {
+            x: Tokens.spacing-medium;
+            width: parent.width - Tokens.spacing-medium * 2;
+            height: parent.height;
+            text <=> root.value;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-small;
+            vertical-alignment: center;
+            single-line: true;
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "deskmat settings";
+    preferred-width: 520px;
+    preferred-height: 540px;
+    min-width: 420px;
+    min-height: 420px;
+    background: Tokens.background;
+
+    // Bar settings
+    in-out property <bool> position-top: true;
+    in-out property <string> bar-height: "40";
+    in-out property <string> margin-top: "6";
+    in-out property <string> margin-bottom: "0";
+    in-out property <string> margin-left: "8";
+    in-out property <string> margin-right: "8";
+    in-out property <bool> exclusive-zone: true;
+
+    // Launcher settings
+    in-out property <string> launcher-width: "600";
+    in-out property <string> launcher-height: "450";
+    in-out property <string> launcher-max-results: "8";
+
+    // Notification settings
+    in-out property <string> notif-max-visible: "5";
+    in-out property <string> notif-timeout-secs: "5";
+
+    in-out property <string> status-text: "";
+
+    callback save-clicked();
+    callback reset-clicked();
+
+    VerticalLayout {
+        padding: Tokens.spacing-large;
+        spacing: Tokens.spacing-medium;
+
+        Text {
+            text: "deskmat settings";
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-large;
+            font-weight: 700;
+        }
+
+        // Bar section
+        Rectangle {
+            background: Tokens.surface;
+            border-radius: Tokens.corner-radius-large;
+            border-width: Tokens.border-width;
+            border-color: Tokens.on(Ground.surface).border;
+
+            VerticalLayout {
+                padding: Tokens.spacing-medium;
+                spacing: Tokens.spacing-small;
+
+                Text {
+                    text: "Bar";
+                    color: Tokens.accent;
+                    font-size: Tokens.font-size-small;
+                    font-weight: 600;
+                }
+
+                HorizontalLayout {
+                    spacing: Tokens.spacing-small;
+                    alignment: space-between;
+
+                    Text {
+                        text: "Position";
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-size-small;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton {
+                            text: "Top";
+                            clicked => { root.position-top = true; }
+                        }
+                        ActionButton {
+                            text: "Bottom";
+                            clicked => { root.position-top = false; }
+                        }
+                    }
+                }
+
+                SettingNumberRow {
+                    label: "Height (px)";
+                    value <=> root.bar-height;
+                }
+                SettingNumberRow {
+                    label: "Margin Top";
+                    value <=> root.margin-top;
+                }
+                SettingNumberRow {
+                    label: "Margin Bottom";
+                    value <=> root.margin-bottom;
+                }
+                SettingNumberRow {
+                    label: "Margin Left";
+                    value <=> root.margin-left;
+                }
+                SettingNumberRow {
+                    label: "Margin Right";
+                    value <=> root.margin-right;
+                }
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: "Exclusive Zone";
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-size-small;
+                        vertical-alignment: center;
+                    }
+                    ActionButton {
+                        text: root.exclusive-zone ? "On" : "Off";
+                        clicked => { root.exclusive-zone = !root.exclusive-zone; }
+                    }
+                }
+            }
+        }
+
+        // Launcher & Notifications section
+        Rectangle {
+            background: Tokens.surface;
+            border-radius: Tokens.corner-radius-large;
+            border-width: Tokens.border-width;
+            border-color: Tokens.on(Ground.surface).border;
+
+            VerticalLayout {
+                padding: Tokens.spacing-medium;
+                spacing: Tokens.spacing-small;
+
+                Text {
+                    text: "Launcher & Notifications";
+                    color: Tokens.accent;
+                    font-size: Tokens.font-size-small;
+                    font-weight: 600;
+                }
+
+                SettingNumberRow {
+                    label: "Launcher Width (px)";
+                    value <=> root.launcher-width;
+                }
+                SettingNumberRow {
+                    label: "Launcher Height (px)";
+                    value <=> root.launcher-height;
+                }
+                SettingNumberRow {
+                    label: "Launcher Max Results";
+                    value <=> root.launcher-max-results;
+                }
+                SettingNumberRow {
+                    label: "Notifications Max Visible";
+                    value <=> root.notif-max-visible;
+                }
+                SettingNumberRow {
+                    label: "Notification Timeout (s)";
+                    value <=> root.notif-timeout-secs;
+                }
+            }
+        }
+
+        // Footer actions
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: Tokens.spacing-small;
+
+            Text {
+                text: root.status-text;
+                color: Tokens.on(Ground.background).text-secondary;
+                font-size: Tokens.font-size-small;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            ActionButton {
+                text: "Reset";
+                clicked => { root.reset-clicked(); }
+            }
+
+            ActionButton {
+                text: "Save & Reload";
+                clicked => { root.save-clicked(); }
+            }
+        }
+    }
+}
