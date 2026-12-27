@@ -1,32 +1,31 @@
 //! Desktop notification service over D-Bus (`org.freedesktop.Notifications`).
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+mod image;
+mod markup;
+
+use std::collections::HashMap;
+use std::time::Duration;
+
 use anyhow::Result;
 use tokio::sync::mpsc;
-use tracing::info;
+use tracing::warn;
 use zbus::interface;
+use zbus::object_server::SignalEmitter;
+use zbus::zvariant::Value;
 
 use deskmat_core::events::ShellEvent;
-use deskmat_core::models::{Notification, NotificationUrgency};
+use deskmat_core::models::{Notification, NotificationAction, NotificationReply, Timeout, Urgency};
 
-/// Notification server implementation exposing `org.freedesktop.Notifications`.
-pub struct NotificationServer {
-    tx: mpsc::Sender<ShellEvent>,
-    next_id: Arc<AtomicU32>,
-}
+const PATH: &str = "/org/freedesktop/Notifications";
 
-impl NotificationServer {
-    pub fn new(tx: mpsc::Sender<ShellEvent>) -> Self {
-        Self {
-            tx,
-            next_id: Arc::new(AtomicU32::new(1)),
-        }
-    }
+struct NotificationServer {
+    events: mpsc::Sender<ShellEvent>,
+    last_id: u32,
 }
 
 #[interface(name = "org.freedesktop.Notifications")]
 impl NotificationServer {
+    #[allow(clippy::too_many_arguments)]
     async fn notify(
         &mut self,
         app_name: String,
@@ -34,70 +33,122 @@ impl NotificationServer {
         app_icon: String,
         summary: String,
         body: String,
-        _actions: Vec<String>,
-        _hints: std::collections::HashMap<String, zbus::zvariant::Value<'_>>,
+        actions: Vec<String>,
+        hints: HashMap<String, Value<'_>>,
         expire_timeout: i32,
     ) -> u32 {
         let id = if replaces_id != 0 {
             replaces_id
         } else {
-            self.next_id.fetch_add(1, Ordering::SeqCst)
+            self.last_id = self.last_id.wrapping_add(1).max(1);
+            self.last_id
         };
-
         let notification = Notification {
             id,
             app_name,
-            app_icon: if app_icon.is_empty() {
-                None
-            } else {
-                Some(app_icon)
+            image: image::from_hints(&hints, &app_icon),
+            summary: markup::plain(&summary),
+            body: markup::plain(&body),
+            urgency: match hints.get("urgency") {
+                Some(Value::U8(0)) => Urgency::Low,
+                Some(Value::U8(2)) => Urgency::Critical,
+                _ => Urgency::Normal,
             },
-            summary,
-            body,
-            urgency: NotificationUrgency::Normal,
-            actions: Vec::new(),
-            timeout_millis: expire_timeout,
+            actions: actions
+                .as_chunks()
+                .0
+                .iter()
+                .map(|[key, label]| NotificationAction {
+                    key: key.clone(),
+                    label: label.clone(),
+                })
+                .collect(),
+            timeout: match expire_timeout {
+                0 => Timeout::Never,
+                millis if millis > 0 => Timeout::After(Duration::from_millis(millis as u64)),
+                _ => Timeout::Default,
+            },
+            transient: flag(&hints, "transient"),
+            resident: flag(&hints, "resident"),
         };
-
-        info!("Received notification: #{} [{}]", id, notification.summary);
-        let _ = self.tx.send(ShellEvent::NotificationReceived(notification)).await;
-
+        self.send(ShellEvent::NotificationReceived(notification))
+            .await;
         id
     }
 
     async fn close_notification(&self, id: u32) {
-        let _ = self.tx.send(ShellEvent::NotificationDismissed(id)).await;
+        self.send(ShellEvent::NotificationWithdrawn(id)).await;
     }
 
     async fn get_capabilities(&self) -> Vec<String> {
-        vec![
-            "body".into(),
-            "body-markup".into(),
-            "actions".into(),
-            "icon-static".into(),
-        ]
+        ["actions", "body", "icon-static", "persistence"]
+            .map(String::from)
+            .to_vec()
     }
 
     async fn get_server_information(&self) -> (String, String, String, String) {
         (
-            "deskmat-notifications".into(),
+            "deskmat".into(),
             "Origiri".into(),
-            "0.1.0".into(),
+            env!("CARGO_PKG_VERSION").into(),
             "1.2".into(),
         )
     }
+
+    #[zbus(signal)]
+    async fn notification_closed(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn action_invoked(emitter: &SignalEmitter<'_>, id: u32, key: &str) -> zbus::Result<()>;
 }
 
-/// Start the notifications D-Bus daemon and return the live connection.
-///
-/// Dropping the returned connection unregisters `org.freedesktop.Notifications`.
-pub async fn start_notification_service(tx: mpsc::Sender<ShellEvent>) -> Result<zbus::Connection> {
-    let server = NotificationServer::new(tx);
-    let conn = zbus::connection::Builder::session()?
+impl NotificationServer {
+    async fn send(&self, event: ShellEvent) {
+        if self.events.send(event).await.is_err() {
+            warn!("The shell no longer takes notifications");
+        }
+    }
+}
+
+fn flag(hints: &HashMap<String, Value<'_>>, name: &str) -> bool {
+    match hints.get(name) {
+        Some(Value::Bool(set)) => *set,
+        // Some applications send a number.
+        Some(Value::I32(number)) => *number != 0,
+        Some(Value::U8(number)) => *number != 0,
+        _ => false,
+    }
+}
+
+/// Take notifications from applications and carry the shell's `replies` back,
+/// for as long as the shell sends any.
+pub async fn run(
+    events: mpsc::Sender<ShellEvent>,
+    mut replies: mpsc::UnboundedReceiver<NotificationReply>,
+) -> Result<()> {
+    let server = NotificationServer { events, last_id: 0 };
+    let connection = zbus::connection::Builder::session()?
+        .serve_at(PATH, server)?
         .name("org.freedesktop.Notifications")?
-        .serve_at("/org/freedesktop/Notifications", server)?
         .build()
         .await?;
-    info!("Registered org.freedesktop.Notifications service");
-    Ok(conn)
+    let emitter = SignalEmitter::new(&connection, PATH)?;
+    while let Some(reply) = replies.recv().await {
+        let sent = match &reply {
+            NotificationReply::ActionInvoked { id, key } => {
+                NotificationServer::action_invoked(&emitter, *id, key).await
+            }
+            NotificationReply::Closed { id, reason } => {
+                NotificationServer::notification_closed(&emitter, *id, *reason as u32).await
+            }
+        };
+        if let Err(error) = sent {
+            warn!("Failed to answer a notification: {error}");
+        }
+    }
+    Ok(())
 }

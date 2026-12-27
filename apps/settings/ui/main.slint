@@ -1,227 +1,415 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { ActionButton } from "@origiri/widgets.slint";
+import { Separator } from "@origiri/paint/separator.slint";
+import {
+    ActionButton,
+    AdaptiveToggleGroup,
+    ConfirmDialog,
+    IoErrorBanner,
+    NumberInput,
+    ToggleItem,
+    ToggleSwitch,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
+import {
+    AccentPicker,
+    LookSettings,
+    SettingGroup,
+    SettingRow,
+    SettingsColor,
+    SettingsFrame,
+    SettingsPage,
+    SettingsPages,
+    SettingsSearch,
+    ThemeOption,
+} from "@origiri-settings/settings.slint";
 
-export { Tokens }
+export { Tokens, SettingsColor, SettingsSearch, ThemeOption }
 
-component SettingNumberRow inherits HorizontalLayout {
-    in property <string> label: "";
-    in-out property <string> value: "";
+// The configuration as the window shows it.
+export global Config {
+    // What there is to choose from.
+    in property <[ThemeOption]> light-themes;
+    in property <[ThemeOption]> dark-themes;
+    in property <[color]> accent-swatches;
+    in property <bool> system-has-colors: true;
 
-    spacing: Tokens.spacing-medium;
-    alignment: space-between;
+    // The names are those of `origiri_settings::ThemeChoice`.
+    in-out property <string> theme-mode;
+    in-out property <bool> theme-system-colors;
+    in-out property <string> theme-light;
+    in-out property <string> theme-dark;
+    in-out property <string> accent;
+    in-out property <color> accent-color;
+    in-out property <string> corner-radius;
+    in-out property <string> border-width;
+    in-out property <string> spacing;
+    in-out property <string> animation;
 
-    Text {
-        text: root.label;
-        color: Tokens.text-primary;
-        font-size: Tokens.font-size-small;
-        vertical-alignment: center;
+    // "top", "bottom", "left" or "right".
+    in-out property <string> bar-position;
+    in-out property <float> bar-thickness;
+    in-out property <float> bar-opacity;
+    in-out property <float> bar-edge-gap;
+    in-out property <float> bar-end-gap;
+    in-out property <float> bar-window-gap;
+    in-out property <bool> bar-exclusive;
+
+    in-out property <float> launcher-width;
+    in-out property <float> launcher-height;
+    in-out property <float> launcher-results;
+
+    in-out property <float> notifications-width;
+    in-out property <float> notifications-visible;
+    in-out property <float> notifications-seconds;
+
+    callback changed-by-user();
+    callback reset-requested();
+}
+
+// One of a few named values.
+component ChoiceRow inherits SettingRow {
+    in property <[ToggleItem]> items;
+    in-out property <string> value;
+
+    AdaptiveToggleGroup {
+        items: root.items;
+        selected-id <=> root.value;
+        selected => { Config.changed-by-user(); }
     }
+}
 
-    Rectangle {
-        width: 96px;
-        height: Tokens.control-height;
-        background: Tokens.surface-raised;
-        border-radius: Tokens.corner-radius;
-        border-width: Tokens.border-width;
-        border-color: Tokens.on(Ground.surface).border;
+component NumberRow inherits SettingRow {
+    in property <float> minimum: 0;
+    in property <float> maximum;
+    in property <float> step: 1;
+    in property <string> suffix: "px";
+    in-out property <float> value;
 
-        TextInput {
-            x: Tokens.spacing-medium;
-            width: parent.width - Tokens.spacing-medium * 2;
-            height: parent.height;
-            text <=> root.value;
-            color: Tokens.text-primary;
-            font-size: Tokens.font-size-small;
-            vertical-alignment: center;
-            single-line: true;
+    NumberInput {
+        accessible-label: root.label;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        suffix: root.suffix;
+        value <=> root.value;
+        value-changed => { Config.changed-by-user(); }
+    }
+}
+
+component SwitchRow inherits SettingRow {
+    in-out property <bool> checked;
+
+    VerticalLayout {
+        alignment: center;
+
+        ToggleSwitch {
+            accessible-label: root.label;
+            checked <=> root.checked;
+            toggled => { Config.changed-by-user(); }
         }
     }
 }
 
 export component SettingsWindow inherits Window {
     title: "deskmat settings";
-    preferred-width: 520px;
-    preferred-height: 540px;
+    preferred-width: 760px;
+    preferred-height: 560px;
     min-width: 420px;
-    min-height: 420px;
-    background: Tokens.background;
+    min-height: 320px;
+    background: Tokens.layer;
 
-    // Bar settings
-    in-out property <bool> position-top: true;
-    in-out property <string> bar-height: "40";
-    in-out property <string> margin-top: "6";
-    in-out property <string> margin-bottom: "0";
-    in-out property <string> margin-left: "8";
-    in-out property <string> margin-right: "8";
-    in-out property <bool> exclusive-zone: true;
+    in-out property <string> error;
+    // What the user should know that is no error.
+    in property <string> note;
 
-    // Launcher settings
-    in-out property <string> launcher-width: "600";
-    in-out property <string> launcher-height: "450";
-    in-out property <string> launcher-max-results: "8";
-
-    // Notification settings
-    in-out property <string> notif-max-visible: "5";
-    in-out property <string> notif-timeout-secs: "5";
-
-    in-out property <string> status-text: "";
-
-    callback save-clicked();
-    callback reset-clicked();
+    // The reset waits for an answer.
+    property <bool> asking;
 
     VerticalLayout {
-        padding: Tokens.spacing-large;
-        spacing: Tokens.spacing-medium;
+        if root.error != "": VerticalLayout {
+            padding: Tokens.spacing-medium;
+            vertical-stretch: 0;
 
-        Text {
-            text: "deskmat settings";
-            color: Tokens.text-primary;
-            font-size: Tokens.font-size-large;
-            font-weight: 700;
+            IoErrorBanner {
+                message: root.error;
+                dismissed => { root.error = ""; }
+            }
         }
 
-        // Bar section
-        Rectangle {
-            background: Tokens.surface;
-            border-radius: Tokens.corner-radius-large;
-            border-width: Tokens.border-width;
-            border-color: Tokens.on(Ground.surface).border;
+        frame := SettingsFrame {
+            vertical-stretch: 1;
+            current: "appearance";
+            sections: [
+                { id: "appearance", title: "Appearance", icon: TablerIcons.palette, has-icon: true },
+                { id: "bar", title: "Bar", icon: TablerIcons.layout-navbar, has-icon: true },
+                { id: "launcher", title: "Launcher", icon: TablerIcons.apps, has-icon: true },
+                { id: "notifications", title: "Notifications", icon: TablerIcons.bell, has-icon: true },
+            ];
 
-            VerticalLayout {
-                padding: Tokens.spacing-medium;
-                spacing: Tokens.spacing-small;
+            SettingsPages {
+                if frame.shows("appearance"): SettingsPage {
+                    title: "Appearance";
 
-                Text {
-                    text: "Bar";
-                    color: Tokens.accent;
-                    font-size: Tokens.font-size-small;
-                    font-weight: 600;
-                }
-
-                HorizontalLayout {
-                    spacing: Tokens.spacing-small;
-                    alignment: space-between;
-
-                    Text {
-                        text: "Position";
-                        color: Tokens.text-primary;
-                        font-size: Tokens.font-size-small;
-                        vertical-alignment: center;
+                    LookSettings {
+                        light-themes: Config.light-themes;
+                        dark-themes: Config.dark-themes;
+                        system-has-colors: Config.system-has-colors;
+                        mode <=> Config.theme-mode;
+                        system-colors <=> Config.theme-system-colors;
+                        light <=> Config.theme-light;
+                        dark <=> Config.theme-dark;
+                        changed-by-user => { Config.changed-by-user(); }
                     }
 
-                    HorizontalLayout {
-                        spacing: Tokens.spacing-small;
-                        ActionButton {
-                            text: "Top";
-                            clicked => { root.position-top = true; }
-                        }
-                        ActionButton {
-                            text: "Bottom";
-                            clicked => { root.position-top = false; }
+                    SettingRow {
+                        label: "Accent";
+                        keywords: "color highlight theme";
+
+                        AccentPicker {
+                            swatches: Config.accent-swatches;
+                            source <=> Config.accent;
+                            color <=> Config.accent-color;
+                            changed-by-user => { Config.changed-by-user(); }
                         }
                     }
-                }
 
-                SettingNumberRow {
-                    label: "Height (px)";
-                    value <=> root.bar-height;
-                }
-                SettingNumberRow {
-                    label: "Margin Top";
-                    value <=> root.margin-top;
-                }
-                SettingNumberRow {
-                    label: "Margin Bottom";
-                    value <=> root.margin-bottom;
-                }
-                SettingNumberRow {
-                    label: "Margin Left";
-                    value <=> root.margin-left;
-                }
-                SettingNumberRow {
-                    label: "Margin Right";
-                    value <=> root.margin-right;
-                }
+                    SettingGroup {
+                        title: "Controls";
 
-                HorizontalLayout {
-                    alignment: space-between;
-                    Text {
-                        text: "Exclusive Zone";
-                        color: Tokens.text-primary;
-                        font-size: Tokens.font-size-small;
-                        vertical-alignment: center;
+                        ChoiceRow {
+                            label: "Corners";
+                            keywords: "radius round square";
+                            items: [
+                                { id: "look", label: "Theme" },
+                                { id: "disabled", label: "Square" },
+                                { id: "small", label: "Small" },
+                                { id: "medium", label: "Medium" },
+                                { id: "large", label: "Large" },
+                            ];
+                            value <=> Config.corner-radius;
+                        }
+
+                        ChoiceRow {
+                            label: "Borders";
+                            keywords: "outline width line";
+                            items: [
+                                { id: "look", label: "Theme" },
+                                { id: "disabled", label: "None" },
+                                { id: "default", label: "Normal" },
+                                { id: "thick", label: "Thick" },
+                            ];
+                            value <=> Config.border-width;
+                        }
+
+                        ChoiceRow {
+                            label: "Spacing";
+                            keywords: "density compact padding size";
+                            items: [
+                                { id: "compact", label: "Compact" },
+                                { id: "normal", label: "Normal" },
+                                { id: "wide", label: "Wide" },
+                            ];
+                            value <=> Config.spacing;
+                        }
+
+                        ChoiceRow {
+                            label: "Animation";
+                            keywords: "motion speed";
+                            items: [
+                                { id: "off", label: "Off" },
+                                { id: "slow", label: "Slow" },
+                                { id: "normal", label: "Normal" },
+                                { id: "fast", label: "Fast" },
+                            ];
+                            value <=> Config.animation;
+                        }
                     }
-                    ActionButton {
-                        text: root.exclusive-zone ? "On" : "Off";
-                        clicked => { root.exclusive-zone = !root.exclusive-zone; }
+                }
+
+                if frame.shows("bar"): SettingsPage {
+                    title: "Bar";
+
+                    ChoiceRow {
+                        label: "Position";
+                        keywords: "bar edge screen";
+                        items: [
+                            { id: "top", label: "Top" },
+                            { id: "bottom", label: "Bottom" },
+                            { id: "left", label: "Left" },
+                            { id: "right", label: "Right" },
+                        ];
+                        value <=> Config.bar-position;
+                    }
+
+                    NumberRow {
+                        label: "Thickness";
+                        keywords: "bar size height width";
+                        minimum: 32;
+                        maximum: 96;
+                        value <=> Config.bar-thickness;
+                    }
+
+                    SettingRow {
+                        label: "Opacity";
+                        keywords: "bar transparent background";
+
+                        ValueSlider {
+                            width: 200px;
+                            accessible-label: "Opacity";
+                            step: 0.05;
+                            value <=> Config.bar-opacity;
+                            value-changed => { Config.changed-by-user(); }
+                        }
+                    }
+
+                    SwitchRow {
+                        label: "Keep windows off";
+                        description: "Other windows leave room for the bar.";
+                        keywords: "bar exclusive zone reserve overlap";
+                        checked <=> Config.bar-exclusive;
+                    }
+
+                    SettingGroup {
+                        title: "Space Around the Bar";
+
+                        NumberRow {
+                            label: "Screen edge";
+                            keywords: "bar margin gap";
+                            maximum: 64;
+                            value <=> Config.bar-edge-gap;
+                        }
+
+                        NumberRow {
+                            label: "Ends";
+                            keywords: "bar margin gap length";
+                            maximum: 512;
+                            value <=> Config.bar-end-gap;
+                        }
+
+                        NumberRow {
+                            label: "Windows";
+                            keywords: "bar margin gap";
+                            maximum: 64;
+                            value <=> Config.bar-window-gap;
+                        }
+                    }
+                }
+
+                if frame.shows("launcher"): SettingsPage {
+                    title: "Launcher";
+
+                    NumberRow {
+                        label: "Width";
+                        keywords: "launcher size";
+                        minimum: 320;
+                        maximum: 1600;
+                        step: 20;
+                        value <=> Config.launcher-width;
+                    }
+
+                    NumberRow {
+                        label: "Height";
+                        keywords: "launcher size";
+                        minimum: 160;
+                        maximum: 1200;
+                        step: 10;
+                        value <=> Config.launcher-height;
+                    }
+
+                    NumberRow {
+                        label: "Results";
+                        description: "How many applications it lists at most.";
+                        keywords: "launcher count maximum applications";
+                        minimum: 1;
+                        maximum: 50;
+                        suffix: "";
+                        value <=> Config.launcher-results;
+                    }
+                }
+
+                if frame.shows("notifications"): SettingsPage {
+                    title: "Notifications";
+
+                    NumberRow {
+                        label: "Width";
+                        keywords: "notifications size popup";
+                        minimum: 240;
+                        maximum: 800;
+                        step: 10;
+                        value <=> Config.notifications-width;
+                    }
+
+                    NumberRow {
+                        label: "Popups";
+                        description: "How many show at once. The others wait in the list.";
+                        keywords: "notifications count maximum visible";
+                        minimum: 1;
+                        maximum: 10;
+                        suffix: "";
+                        value <=> Config.notifications-visible;
+                    }
+
+                    NumberRow {
+                        label: "Time on screen";
+                        description: "For popups whose application does not say. Critical ones stay until closed.";
+                        keywords: "notifications timeout seconds duration";
+                        minimum: 1;
+                        maximum: 60;
+                        suffix: "s";
+                        value <=> Config.notifications-seconds;
                     }
                 }
             }
         }
 
-        // Launcher & Notifications section
-        Rectangle {
-            background: Tokens.surface;
-            border-radius: Tokens.corner-radius-large;
-            border-width: Tokens.border-width;
-            border-color: Tokens.on(Ground.surface).border;
-
-            VerticalLayout {
-                padding: Tokens.spacing-medium;
-                spacing: Tokens.spacing-small;
-
-                Text {
-                    text: "Launcher & Notifications";
-                    color: Tokens.accent;
-                    font-size: Tokens.font-size-small;
-                    font-weight: 600;
-                }
-
-                SettingNumberRow {
-                    label: "Launcher Width (px)";
-                    value <=> root.launcher-width;
-                }
-                SettingNumberRow {
-                    label: "Launcher Height (px)";
-                    value <=> root.launcher-height;
-                }
-                SettingNumberRow {
-                    label: "Launcher Max Results";
-                    value <=> root.launcher-max-results;
-                }
-                SettingNumberRow {
-                    label: "Notifications Max Visible";
-                    value <=> root.notif-max-visible;
-                }
-                SettingNumberRow {
-                    label: "Notification Timeout (s)";
-                    value <=> root.notif-timeout-secs;
-                }
-            }
+        Separator {
+            ground: Ground.surface;
         }
 
-        // Footer actions
         HorizontalLayout {
-            alignment: space-between;
-            spacing: Tokens.spacing-small;
+            vertical-stretch: 0;
+            padding: Tokens.spacing-medium;
+            spacing: Tokens.spacing-medium;
 
             Text {
-                text: root.status-text;
-                color: Tokens.on(Ground.background).text-secondary;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.note;
+                color: Tokens.on(Ground.surface).text-secondary;
                 font-size: Tokens.font-size-small;
                 vertical-alignment: center;
-                horizontal-stretch: 1;
+                overflow: elide;
             }
 
             ActionButton {
-                text: "Reset";
-                clicked => { root.reset-clicked(); }
+                ground: Ground.surface;
+                text: "Reset All...";
+                clicked => {
+                    root.asking = true;
+                    reset.show();
+                }
             }
+        }
+    }
 
-            ActionButton {
-                text: "Save & Reload";
-                clicked => { root.save-clicked(); }
-            }
+    // Sets the dialog apart: its ground can be the window's own color.
+    if root.asking: Rectangle {
+        background: black.with-alpha(0.5);
+    }
+
+    reset := ConfirmDialog {
+        dialog-width: 360px;
+        x: round((root.width - self.dialog-width) / 2 / 1px) * 1px;
+        y: round(root.height / 4 / 1px) * 1px;
+        title: "Reset All Settings";
+        message: "Every deskmat setting goes back to its default. This cannot be undone.";
+        confirm-text: "Reset";
+        is-destructive: true;
+        cancelled => { root.asking = false; }
+        confirmed => {
+            root.asking = false;
+            Config.reset-requested();
         }
     }
 }

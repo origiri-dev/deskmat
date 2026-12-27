@@ -1,55 +1,38 @@
-//! Adapters converting `deskmat-core` models to Slint presentation models.
-
-use slint::{ModelRc, SharedString, VecModel};
+//! `deskmat-core` models as Slint shows them.
 
 use deskmat_core::models::Workspace;
+
 use crate::WorkspaceItem;
 
-/// Convert a list of `deskmat_core::Workspace` models into a Slint `ModelRc<WorkspaceItem>`.
-pub fn to_slint_workspaces(workspaces: &[Workspace]) -> ModelRc<WorkspaceItem> {
-    let items: Vec<WorkspaceItem> = workspaces
-        .iter()
-        .map(|ws| WorkspaceItem {
-            id: ws.id,
-            name: SharedString::from(&ws.name),
-            is_active: ws.is_active,
-            is_urgent: ws.is_urgent,
-            windows_count: ws.windows_count as i32,
-        })
-        .collect();
-
-    ModelRc::new(VecModel::from(items))
+impl From<&Workspace> for WorkspaceItem {
+    fn from(workspace: &Workspace) -> Self {
+        Self {
+            selector: match workspace.id {
+                Some(id) => id.to_string().into(),
+                None => format!("name:{}", workspace.name).into(),
+            },
+            name: workspace.name.as_str().into(),
+            is_active: workspace.is_shown,
+            windows_count: workspace.windows_count as i32,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slint::Model;
 
     #[test]
-    fn test_workspace_conversion() {
-        let ws = vec![
-            Workspace {
-                id: 1,
-                name: "1".into(),
-                monitor: "DP-1".into(),
-                windows_count: 2,
-                is_active: true,
-                is_urgent: false,
-            },
-            Workspace {
-                id: 2,
-                name: "2".into(),
-                monitor: "DP-1".into(),
-                windows_count: 0,
-                is_active: false,
-                is_urgent: false,
-            },
-        ];
-
-        let model = to_slint_workspaces(&ws);
-        assert_eq!(model.row_count(), 2);
-        assert_eq!(model.row_data(0).unwrap().name, "1");
-        assert!(model.row_data(0).unwrap().is_active);
+    fn a_workspace_is_switched_to_by_number_or_name() {
+        let selector = |id, name: &str| {
+            WorkspaceItem::from(&Workspace {
+                id,
+                name: name.into(),
+                ..Workspace::default()
+            })
+            .selector
+        };
+        assert_eq!(selector(Some(3), "web"), "3");
+        assert_eq!(selector(None, "mail"), "name:mail");
     }
 }

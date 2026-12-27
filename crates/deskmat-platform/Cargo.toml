@@ -6,16 +6,12 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-deskmat-core = { workspace = true }
-
 # Slint (software renderer)
 slint = { workspace = true }
 i-slint-core = { workspace = true }
 
 # Wayland & SCTK
-wayland-client = { workspace = true }
 wayland-protocols = { workspace = true }
-wayland-protocols-wlr = { workspace = true }
 smithay-client-toolkit = { workspace = true, features = [
   "calloop",
   "xkbcommon",
@@ -25,5 +21,4 @@ calloop-wayland-source = { workspace = true }
 
 # Utilities
 anyhow = { workspace = true }
-thiserror = { workspace = true }
 tracing = { workspace = true }

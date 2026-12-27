@@ -1,0 +1,215 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { ActionIconButton, Slider } from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+export struct PlayerItem {
+    name: string,
+    title: string,
+    artist: string,
+    // Its cover, or else the player's icon.
+    picture: image,
+    has-picture: bool,
+    is-playing: bool,
+    can-toggle: bool,
+    can-go-next: bool,
+    can-go-previous: bool,
+    can-seek: bool,
+    // In seconds; no length for what has no end.
+    length: float,
+    position: float,
+    // The same as text.
+    length-text: string,
+    position-text: string,
+}
+
+component Quiet inherits Text {
+    color: Tokens.on(Ground.overlay).text-secondary;
+    font-size: Tokens.font-size-small;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component PlayerCard inherits Rectangle {
+    in property <PlayerItem> player;
+
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(seconds: float);
+
+    VerticalLayout {
+        padding: Tokens.spacing-medium + Tokens.spacing-small;
+        spacing: Tokens.spacing-medium;
+
+        HorizontalLayout {
+            spacing: Tokens.spacing-medium + Tokens.spacing-small;
+
+            Rectangle {
+                width: 72px;
+                height: 72px;
+                horizontal-stretch: 0;
+                border-radius: Tokens.corner-radius;
+                background: root.player.has-picture ? transparent : Tokens.on(Ground.overlay).entry;
+                clip: true;
+
+                if root.player.has-picture: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.player.picture;
+                    image-fit: contain;
+                }
+
+                if !root.player.has-picture: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 32px;
+                    height: 32px;
+                    source: TablerIcons.music;
+                    colorize: Tokens.accent;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Quiet {
+                    min-width: 0px;
+                    text: root.player.name;
+                }
+
+                Text {
+                    min-width: 0px;
+                    text: root.player.title;
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-normal;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+
+                if root.player.artist != "": Quiet {
+                    min-width: 0px;
+                    text: root.player.artist;
+                }
+            }
+        }
+
+        if root.player.length > 0: HorizontalLayout {
+            spacing: Tokens.spacing-medium;
+
+            Quiet {
+                horizontal-stretch: 0;
+                text: root.player.position-text;
+            }
+
+            if root.player.can-seek: Slider {
+                horizontal-stretch: 1;
+                ground: Ground.overlay;
+                maximum: root.player.length;
+                // Dragging sets the value, which ends any binding of it, so
+                // what the player reports is put in instead.
+                property <float> reported: root.player.position;
+                init => { self.value = self.reported; }
+                changed reported => { self.value = self.reported; }
+                value-changed(seconds) => { root.seek(seconds); }
+            }
+
+            if !root.player.can-seek: Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Quiet {
+                horizontal-stretch: 0;
+                text: root.player.length-text;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: Tokens.spacing-medium;
+
+            ActionIconButton {
+                ground: Ground.overlay;
+                icon: TablerIcons.player-track-prev;
+                icon-size: 20px;
+                size: 36px;
+                enabled: root.player.can-go-previous;
+                clicked => { root.previous(); }
+            }
+
+            ActionIconButton {
+                ground: Ground.overlay;
+                icon: root.player.is-playing ? TablerIcons.player-pause : TablerIcons.player-play;
+                icon-color: Tokens.accent;
+                icon-size: 24px;
+                size: 36px;
+                enabled: root.player.can-toggle;
+                clicked => { root.toggle(); }
+            }
+
+            ActionIconButton {
+                ground: Ground.overlay;
+                icon: TablerIcons.player-track-next;
+                icon-size: 20px;
+                size: 36px;
+                enabled: root.player.can-go-next;
+                clicked => { root.next(); }
+            }
+        }
+    }
+}
+
+// Every media player that has something to play, the one in use first.
+export component MediaPanel inherits Window {
+    title: "deskmat-media-panel";
+    no-frame: true;
+    background: transparent;
+
+    in property <[PlayerItem]> players;
+    out property <length> content-height: list.preferred-height;
+
+    callback content-resized();
+    callback toggle(player: int);
+    callback next(player: int);
+    callback previous(player: int);
+    callback seek(player: int, seconds: float);
+    callback close-requested();
+
+    changed content-height => { root.content-resized(); }
+
+    public function take-focus() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-requested();
+                return accept;
+            }
+            if (event.text == Key.Space && root.players.length > 0) {
+                root.toggle(0);
+                return accept;
+            }
+            reject
+        }
+
+        Overlay {
+            border-radius: Tokens.corner-radius-large;
+        }
+
+        list := VerticalLayout {
+            y: 0px;
+            height: self.preferred-height;
+
+            for player[index] in root.players: PlayerCard {
+                player: player;
+                toggle => { root.toggle(index); }
+                next => { root.next(index); }
+                previous => { root.previous(index); }
+                seek(seconds) => { root.seek(index, seconds); }
+            }
+        }
+    }
+}

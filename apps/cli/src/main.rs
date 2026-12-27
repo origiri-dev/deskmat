@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use deskmat_ipc::{default_socket_path, send_command, IpcCommand, IpcResponse};
+use deskmat_ipc::{IpcCommand, IpcResponse, default_socket_path, send_command};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -32,6 +32,11 @@ enum CliCommand {
         #[command(subcommand)]
         action: LauncherAction,
     },
+    /// Control the media player in use
+    Media {
+        #[command(subcommand)]
+        action: MediaAction,
+    },
     /// Manage desktop notifications
     Notifications {
         #[command(subcommand)]
@@ -51,7 +56,19 @@ enum LauncherAction {
 }
 
 #[derive(Subcommand, Debug)]
+enum MediaAction {
+    /// Show or hide the media players
+    Panel,
+    PlayPause,
+    Next,
+    Previous,
+}
+
+#[derive(Subcommand, Debug)]
 enum NotificationsAction {
+    /// Show or hide the list of notifications
+    Toggle,
+    /// Dismiss every notification
     Clear,
 }
 
@@ -64,7 +81,14 @@ fn to_ipc_command(cmd: CliCommand) -> IpcCommand {
             LauncherAction::Open => IpcCommand::LauncherOpen,
             LauncherAction::Close => IpcCommand::LauncherClose,
         },
+        CliCommand::Media { action } => match action {
+            MediaAction::Panel => IpcCommand::MediaPanelToggle,
+            MediaAction::PlayPause => IpcCommand::MediaPlayPause,
+            MediaAction::Next => IpcCommand::MediaNext,
+            MediaAction::Previous => IpcCommand::MediaPrevious,
+        },
         CliCommand::Notifications { action } => match action {
+            NotificationsAction::Toggle => IpcCommand::NotificationsToggle,
             NotificationsAction::Clear => IpcCommand::NotificationsClear,
         },
         CliCommand::Reload => IpcCommand::ReloadConfig,

@@ -1,0 +1,258 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { ActionButton, ActionIconButton } from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+export struct NotificationActionItem {
+    key: string,
+    label: string,
+}
+
+export struct NotificationItem {
+    id: int,
+    app-name: string,
+    time: string,
+    summary: string,
+    body: string,
+    picture: image,
+    has-picture: bool,
+    is-critical: bool,
+    actions: [NotificationActionItem],
+}
+
+component NotificationCard inherits Overlay {
+    in property <NotificationItem> item;
+    in property <length> max-body-height;
+
+    callback pressed();
+    callback dismissed();
+    callback action-invoked(key: string);
+
+    border-radius: Tokens.corner-radius-large;
+    border-width: root.item.is-critical ? max(1px, Tokens.border-width) : Tokens.border-width;
+    border-color: root.item.is-critical ? Tokens.destructive : Tokens.on(Ground.overlay).border;
+
+    // Below the content, which takes the presses on its buttons.
+    TouchArea {
+        clicked => { root.pressed(); }
+    }
+
+    HorizontalLayout {
+        padding: Tokens.spacing-medium + Tokens.spacing-small;
+        spacing: Tokens.spacing-medium + Tokens.spacing-small;
+
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 0;
+
+            if root.item.has-picture: Image {
+                source: root.item.picture;
+                width: 40px;
+                height: 40px;
+                image-fit: contain;
+            }
+
+            if !root.item.has-picture: Icon {
+                source: root.item.is-critical ? TablerIcons.alert-circle : TablerIcons.bell;
+                colorize: root.item.is-critical ? Tokens.destructive : Tokens.accent;
+                width: 24px;
+                height: 24px;
+            }
+        }
+
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
+            spacing: Tokens.spacing-small;
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.item.app-name;
+                    color: Tokens.on(Ground.overlay).text-secondary;
+                    font-size: Tokens.font-size-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.time;
+                    color: Tokens.on(Ground.overlay).text-secondary;
+                    font-size: Tokens.font-size-small;
+                    vertical-alignment: center;
+                }
+
+                ActionIconButton {
+                    size: Tokens.target-min;
+                    icon-size: 14px;
+                    ground: Ground.overlay;
+                    icon: TablerIcons.x;
+                    clicked => { root.dismissed(); }
+                }
+            }
+
+            Text {
+                text: root.item.summary;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-size-normal;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+
+            if root.item.body != "": Text {
+                text: root.item.body;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-size-small;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: root.max-body-height;
+            }
+
+            if root.item.actions.length > 0: HorizontalLayout {
+                padding-top: Tokens.spacing-small;
+                spacing: Tokens.spacing-small;
+                alignment: end;
+
+                for action in root.item.actions: ActionButton {
+                    ground: Ground.overlay;
+                    text: action.label;
+                    clicked => { root.action-invoked(action.key); }
+                }
+            }
+        }
+    }
+}
+
+// The notifications that just came, in a corner of the screen.
+export component NotificationPopups inherits Window {
+    title: "deskmat-notifications";
+    no-frame: true;
+    background: transparent;
+
+    in property <[NotificationItem]> items;
+    out property <bool> has-hover: hover.has-hover;
+    out property <length> content-height: list.preferred-height;
+
+    callback content-resized();
+    callback pressed(id: int);
+    callback dismissed(id: int);
+    callback action-invoked(id: int, key: string);
+
+    changed content-height => { root.content-resized(); }
+
+    hover := TouchArea {
+        list := VerticalLayout {
+            y: 0px;
+            height: self.preferred-height;
+            spacing: Tokens.spacing-medium;
+
+            for item in root.items: NotificationCard {
+                item: item;
+                max-body-height: 96px;
+                pressed => { root.pressed(item.id); }
+                dismissed => { root.dismissed(item.id); }
+                action-invoked(key) => { root.action-invoked(item.id, key); }
+            }
+        }
+    }
+}
+
+// Every notification that has not been dealt with, newest first.
+export component NotificationPanel inherits Window {
+    title: "deskmat-notification-panel";
+    no-frame: true;
+    background: transparent;
+
+    in property <[NotificationItem]> items;
+    out property <length> content-height: frame.preferred-height;
+
+    callback content-resized();
+    callback pressed(id: int);
+    callback dismissed(id: int);
+    callback action-invoked(id: int, key: string);
+    callback clear-requested();
+    callback close-requested();
+
+    changed content-height => { root.content-resized(); }
+
+    public function take-focus() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-requested();
+                return accept;
+            }
+            reject
+        }
+
+        Overlay {
+            border-radius: Tokens.corner-radius-large;
+        }
+
+        frame := VerticalLayout {
+            padding: Tokens.spacing-medium;
+            spacing: Tokens.spacing-medium;
+
+            HorizontalLayout {
+                padding-left: Tokens.spacing-small;
+                spacing: Tokens.spacing-medium;
+                vertical-stretch: 0;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Notifications";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-large;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                ActionButton {
+                    ground: Ground.overlay;
+                    text: "Clear all";
+                    enabled: root.items.length > 0;
+                    clicked => { root.clear-requested(); }
+                }
+            }
+
+            if root.items.length == 0: Text {
+                height: 72px;
+                text: "No notifications";
+                color: Tokens.on(Ground.overlay).text-secondary;
+                font-size: Tokens.font-size-normal;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if root.items.length > 0: Flickable {
+                vertical-stretch: 1;
+                preferred-height: list.preferred-height;
+                content-height: list.preferred-height;
+
+                list := VerticalLayout {
+                    y: 0px;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    spacing: Tokens.spacing-medium;
+
+                    for item in root.items: NotificationCard {
+                        // Framed even without borders: the panel under it
+                        // has the same ground.
+                        border-width: max(1px, Tokens.border-width);
+                        item: item;
+                        max-body-height: 240px;
+                        pressed => { root.pressed(item.id); }
+                        dismissed => { root.dismissed(item.id); }
+                        action-invoked(key) => { root.action-invoked(item.id, key); }
+                    }
+                }
+            }
+        }
+    }
+}

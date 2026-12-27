@@ -9,6 +9,7 @@ authors.workspace = true
 deskmat-core = { workspace = true }
 # --- Crates ---
 directories = { workspace = true }
+freedesktop-icons = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 futures-util = { workspace = true }

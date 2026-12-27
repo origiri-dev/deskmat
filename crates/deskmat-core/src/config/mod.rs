@@ -1,49 +1,60 @@
 //! Configuration schema and loaders for `deskmat`.
 
 use std::path::{Path, PathBuf};
+
 use directories::ProjectDirs;
-use serde::{Deserialize, Serialize};
+use origiri_settings::ThemeChoice;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::error::{CoreError, Result};
+use crate::error::CoreError;
 
-/// Anchor position on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The edge of the screen the bar sits on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum AnchorPosition {
+pub enum BarPosition {
+    #[default]
     Top,
     Bottom,
     Left,
     Right,
 }
 
-impl Default for AnchorPosition {
-    fn default() -> Self {
-        Self::Top
+impl BarPosition {
+    /// The bar runs along the side of the screen, from top to bottom.
+    pub fn is_vertical(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
     }
 }
 
-/// Bar configuration settings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Bar configuration settings. They say nothing of directions, so that they
+/// stay right when the bar moves to another edge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BarConfig {
-    pub position: AnchorPosition,
-    pub height: u32,
-    pub margin_top: i32,
-    pub margin_bottom: i32,
-    pub margin_left: i32,
-    pub margin_right: i32,
+    pub position: BarPosition,
+    /// Its height, or its width at the side of the screen.
+    pub thickness: u32,
+    /// Between the edge of the screen it sits on and the bar.
+    pub edge_gap: i32,
+    /// Between the two ends of the bar and the screen's other edges.
+    pub end_gap: i32,
+    /// Between the bar and the windows.
+    pub window_gap: i32,
+    /// Keep other windows off the bar.
     pub exclusive_zone: bool,
+    /// Opacity of the bar's ground, from 0 to 1.
     pub opacity: f32,
 }
 
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            position: AnchorPosition::Top,
-            height: 40,
-            margin_top: 6,
-            margin_bottom: 0,
-            margin_left: 8,
-            margin_right: 8,
+            position: BarPosition::Top,
+            thickness: 40,
+            edge_gap: 0,
+            end_gap: 0,
+            window_gap: 0,
             exclusive_zone: true,
             opacity: 0.95,
         }
@@ -51,7 +62,8 @@ impl Default for BarConfig {
 }
 
 /// Application launcher configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LauncherConfig {
     pub width: u32,
     pub height: u32,
@@ -69,9 +81,12 @@ impl Default for LauncherConfig {
 }
 
 /// Notification popup configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NotificationConfig {
+    /// How many popups show at once.
     pub max_visible: usize,
+    /// How long a popup stays when its application does not say.
     pub default_timeout_secs: u32,
     pub width: u32,
 }
@@ -86,39 +101,65 @@ impl Default for NotificationConfig {
     }
 }
 
-/// Root configuration for `deskmat`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Root configuration for `deskmat`. What a file leaves out has its default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DeskmatConfig {
     pub bar: BarConfig,
     pub launcher: LauncherConfig,
     pub notifications: NotificationConfig,
+    #[serde(deserialize_with = "theme_over_default")]
+    pub theme: ThemeChoice,
+}
+
+impl Default for DeskmatConfig {
+    fn default() -> Self {
+        Self {
+            bar: BarConfig::default(),
+            launcher: LauncherConfig::default(),
+            notifications: NotificationConfig::default(),
+            theme: default_theme(),
+        }
+    }
+}
+
+/// The look and accent the system shows, without borders.
+fn default_theme() -> ThemeChoice {
+    ThemeChoice {
+        border_width: "disabled".into(),
+        ..ThemeChoice::default()
+    }
+}
+
+/// Fill in what the file leaves out from [`default_theme`], not from
+/// `ThemeChoice`'s own default.
+fn theme_over_default<'de, D: Deserializer<'de>>(from: D) -> Result<ThemeChoice, D::Error> {
+    let mut theme = toml::Table::try_from(default_theme()).map_err(D::Error::custom)?;
+    theme.extend(toml::Table::deserialize(from)?);
+    theme.try_into().map_err(D::Error::custom)
 }
 
 impl DeskmatConfig {
     /// Load configuration from a specified TOML file path.
-    pub fn load_from_file(path: impl AsRef<Path>) -> Result<Self> {
-        let content = std::fs::read_to_string(path.as_ref())
-            .map_err(|e| CoreError::Config(format!("Failed to read {}: {e}", path.as_ref().display())))?;
+    pub fn load_from_file(path: impl AsRef<Path>) -> Result<Self, CoreError> {
+        let content = std::fs::read_to_string(path.as_ref()).map_err(|e| {
+            CoreError::Config(format!("Failed to read {}: {e}", path.as_ref().display()))
+        })?;
         toml::from_str(&content)
             .map_err(|e| CoreError::Config(format!("Failed to parse config: {e}")))
     }
 
-    /// Load configuration from default standard XDG locations, or return default config.
-    pub fn load_or_default() -> Self {
-        if let Some(path) = Self::default_config_path() {
-            if path.exists() {
-                if let Ok(config) = Self::load_from_file(&path) {
-                    tracing::info!("Loaded configuration from {}", path.display());
-                    return config;
-                }
-            }
+    /// Load the configuration at `path`, or the default one if there is no file.
+    pub fn load(path: &Path) -> Result<Self, CoreError> {
+        if path.exists() {
+            Self::load_from_file(path)
+        } else {
+            Ok(Self::default())
         }
-        tracing::info!("Using default configuration");
-        Self::default()
     }
 
     /// Save configuration atomically as TOML to `path`.
-    pub fn save_to_file(&self, path: impl AsRef<Path>) -> Result<()> {
+    pub fn save_to_file(&self, path: impl AsRef<Path>) -> Result<(), CoreError> {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
@@ -128,12 +169,10 @@ impl DeskmatConfig {
         let content = toml::to_string_pretty(self)
             .map_err(|e| CoreError::Config(format!("Failed to serialize config: {e}")))?;
         let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, content).map_err(|e| {
-            CoreError::Config(format!("Failed to write {}: {e}", tmp.display()))
-        })?;
-        std::fs::rename(&tmp, path).map_err(|e| {
-            CoreError::Config(format!("Failed to replace {}: {e}", path.display()))
-        })?;
+        std::fs::write(&tmp, content)
+            .map_err(|e| CoreError::Config(format!("Failed to write {}: {e}", tmp.display())))?;
+        std::fs::rename(&tmp, path)
+            .map_err(|e| CoreError::Config(format!("Failed to replace {}: {e}", path.display())))?;
         Ok(())
     }
 
@@ -151,8 +190,8 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = DeskmatConfig::default();
-        assert_eq!(config.bar.position, AnchorPosition::Top);
-        assert_eq!(config.bar.height, 40);
+        assert_eq!(config.bar.position, BarPosition::Top);
+        assert_eq!(config.bar.thickness, 40);
         assert_eq!(config.launcher.width, 600);
     }
 
@@ -161,6 +200,17 @@ mod tests {
         let config = DeskmatConfig::default();
         let toml_str = toml::to_string(&config).expect("Serialize toml");
         let parsed: DeskmatConfig = toml::from_str(&toml_str).expect("Deserialize toml");
-        assert_eq!(parsed.bar.height, config.bar.height);
+        assert_eq!(parsed.bar.thickness, config.bar.thickness);
+    }
+
+    #[test]
+    fn a_partial_file_keeps_the_other_defaults() {
+        let config: DeskmatConfig =
+            toml::from_str("[bar]\nthickness = 32\n[theme]\nmode = \"dark\"\n").unwrap();
+        assert_eq!(config.bar.thickness, 32);
+        assert_eq!(config.bar.end_gap, BarConfig::default().end_gap);
+        assert_eq!(config.theme.mode, "dark");
+        assert_eq!(config.theme.border_width, "disabled");
+        assert_eq!(config.launcher, LauncherConfig::default());
     }
 }

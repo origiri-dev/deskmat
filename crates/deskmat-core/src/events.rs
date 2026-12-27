@@ -1,34 +1,23 @@
-//! Event definitions for the `deskmat` event bus.
+//! What the services tell the shell.
 
-use crate::models::{
-    AudioStatus, BatteryStatus, CpuStatus, MemoryStatus, MprisPlayer, Notification,
-    WindowInfo, Workspace,
-};
+use crate::models::{BatteryStatus, CpuStatus, MemoryStatus, Notification, Player, Workspace};
 
-/// High-level events emitted across `deskmat` subsystems.
+/// An event from a service, handled on the UI thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellEvent {
-    // Hyprland IPC events
-    WorkspaceChanged { active_id: i32, workspaces: Vec<Workspace> },
-    ActiveWindowChanged(Option<WindowInfo>),
-    MonitorLayoutChanged,
-
-    // System Telemetry events
-    BatteryUpdated(BatteryStatus),
-    CpuUpdated(CpuStatus),
-    MemoryUpdated(MemoryStatus),
-    AudioUpdated(AudioStatus),
-
-    // Notifications
+    WorkspacesChanged(Vec<Workspace>),
+    /// The media players, the one in use first.
+    PlayersChanged(Vec<Player>),
+    Telemetry(Telemetry),
     NotificationReceived(Notification),
-    NotificationDismissed(u32),
+    /// The application withdrew the notification.
+    NotificationWithdrawn(u32),
+}
 
-    // Media
-    MprisUpdated(MprisPlayer),
-    MprisPlayerClosed(String),
-
-    // User / UI Actions
-    ToggleLauncher,
-    ToggleControlCenter,
-    ReloadConfig,
+/// What the machine reports; `None` for what it does not have.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Telemetry {
+    pub battery: Option<BatteryStatus>,
+    pub cpu: Option<CpuStatus>,
+    pub memory: Option<MemoryStatus>,
 }

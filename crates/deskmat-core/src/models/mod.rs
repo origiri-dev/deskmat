@@ -1,11 +1,14 @@
 //! Domain models for the `deskmat` desktop shell.
 
-pub mod mpris;
+pub mod media;
 pub mod notification;
 pub mod system;
 pub mod workspace;
 
-pub use mpris::{MprisPlayer, PlaybackStatus};
-pub use notification::{Notification, NotificationAction, NotificationUrgency};
+pub use media::{Playback, Player, PlayerAction, PlayerCommand};
+pub use notification::{
+    CloseReason, DEFAULT_ACTION, Notification, NotificationAction, NotificationImage,
+    NotificationReply, Timeout, Urgency,
+};
 pub use system::{AudioStatus, BatteryState, BatteryStatus, CpuStatus, MemoryStatus, NetworkState};
-pub use workspace::{MonitorId, MonitorInfo, WindowInfo, Workspace};
+pub use workspace::Workspace;

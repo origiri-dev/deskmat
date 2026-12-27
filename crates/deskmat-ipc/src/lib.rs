@@ -19,6 +19,11 @@ pub enum IpcCommand {
     LauncherToggle,
     LauncherOpen,
     LauncherClose,
+    MediaPanelToggle,
+    MediaPlayPause,
+    MediaNext,
+    MediaPrevious,
+    NotificationsToggle,
     NotificationsClear,
     ReloadConfig,
     OpenSettings,
@@ -51,9 +56,12 @@ pub fn default_socket_path() -> PathBuf {
 
 /// Send a single [`IpcCommand`] to the running `deskmat` daemon and read the response.
 pub async fn send_command(path: &Path, command: &IpcCommand) -> Result<IpcResponse> {
-    let stream = UnixStream::connect(path)
-        .await
-        .with_context(|| format!("Failed to connect to deskmat IPC socket at {}", path.display()))?;
+    let stream = UnixStream::connect(path).await.with_context(|| {
+        format!(
+            "Failed to connect to deskmat IPC socket at {}",
+            path.display()
+        )
+    })?;
     let (reader, mut writer) = stream.into_split();
 
     let mut line = serde_json::to_string(command).context("Failed to serialize IPC command")?;
@@ -62,7 +70,10 @@ pub async fn send_command(path: &Path, command: &IpcCommand) -> Result<IpcRespon
         .write_all(line.as_bytes())
         .await
         .context("Failed to write IPC command")?;
-    writer.flush().await.context("Failed to flush IPC command")?;
+    writer
+        .flush()
+        .await
+        .context("Failed to flush IPC command")?;
 
     let mut buf = String::new();
     let mut reader = BufReader::new(reader);
@@ -93,9 +104,10 @@ pub fn bind_listener(path: &Path) -> Result<UnixListener> {
 }
 
 /// Serve incoming IPC connections indefinitely using `handler`.
-pub async fn serve<F>(listener: UnixListener, handler: F)
+pub async fn serve<F, R>(listener: UnixListener, handler: F)
 where
-    F: Fn(IpcCommand) -> IpcResponse + Send + Sync + 'static,
+    F: Fn(IpcCommand) -> R + Send + Sync + 'static,
+    R: Future<Output = IpcResponse> + Send,
 {
     let handler = std::sync::Arc::new(handler);
     loop {
@@ -115,9 +127,10 @@ where
     }
 }
 
-async fn handle_connection<F>(stream: UnixStream, handler: std::sync::Arc<F>) -> Result<()>
+async fn handle_connection<F, R>(stream: UnixStream, handler: std::sync::Arc<F>) -> Result<()>
 where
-    F: Fn(IpcCommand) -> IpcResponse + Send + Sync + 'static,
+    F: Fn(IpcCommand) -> R,
+    R: Future<Output = IpcResponse>,
 {
     let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
@@ -128,7 +141,7 @@ where
     }
 
     let response = match serde_json::from_str::<IpcCommand>(line.trim()) {
-        Ok(cmd) => handler(cmd),
+        Ok(cmd) => handler(cmd).await,
         Err(e) => IpcResponse::Error {
             message: format!("Invalid command: {e}"),
         },
@@ -155,24 +168,24 @@ mod tests {
 
     #[tokio::test]
     async fn client_server_roundtrip_over_unix_socket() {
-        let sock_path = std::env::temp_dir().join(format!(
-            "deskmat-ipc-test-{}.sock",
-            std::process::id()
-        ));
+        let sock_path =
+            std::env::temp_dir().join(format!("deskmat-ipc-test-{}.sock", std::process::id()));
         let listener = bind_listener(&sock_path).unwrap();
 
-        let server = tokio::spawn(serve(listener, |cmd| match cmd {
-            IpcCommand::Ping => IpcResponse::Ok {
-                message: "pong".into(),
-            },
-            IpcCommand::Status => IpcResponse::ShellStatus {
-                launcher_open: true,
-                notification_count: 2,
-                app_count: 42,
-            },
-            _ => IpcResponse::Ok {
-                message: "ok".into(),
-            },
+        let server = tokio::spawn(serve(listener, |cmd| async move {
+            match cmd {
+                IpcCommand::Ping => IpcResponse::Ok {
+                    message: "pong".into(),
+                },
+                IpcCommand::Status => IpcResponse::ShellStatus {
+                    launcher_open: true,
+                    notification_count: 2,
+                    app_count: 42,
+                },
+                _ => IpcResponse::Ok {
+                    message: "ok".into(),
+                },
+            }
         }));
 
         let ping = send_command(&sock_path, &IpcCommand::Ping).await.unwrap();

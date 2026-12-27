@@ -5,7 +5,7 @@ pub mod error;
 pub mod events;
 pub mod models;
 
-pub use config::{AnchorPosition, BarConfig, LauncherConfig, NotificationConfig, DeskmatConfig};
+pub use config::{BarConfig, BarPosition, DeskmatConfig, LauncherConfig, NotificationConfig};
 pub use error::{CoreError, Result};
-pub use events::ShellEvent;
+pub use events::{ShellEvent, Telemetry};
 pub use models::*;

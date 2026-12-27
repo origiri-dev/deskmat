@@ -1,0 +1,167 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { SearchField } from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+export struct AppItem {
+    id: string,
+    name: string,
+    comment: string,
+    icon: image,
+    has-icon: bool,
+}
+
+export component LauncherWindow inherits Window {
+    title: "deskmat-launcher";
+    no-frame: true;
+    background: transparent;
+
+    in property <[AppItem]> apps;
+    in-out property <int> selected: 0;
+
+    callback search-changed(query: string);
+    callback launch-requested(id: string);
+    callback close-requested();
+
+    private property <length> row-height: 48px;
+
+    // Start a new search.
+    public function start() {
+        field.text = "";
+        root.search-changed("");
+        field.focus();
+    }
+
+    function select(index: int) {
+        if (root.apps.length == 0) {
+            return;
+        }
+        // Past the last one comes the first.
+        root.selected = Math.mod(index + root.apps.length, root.apps.length);
+        list.content-y = clamp(
+            list.content-y,
+            list.height - (root.selected + 1) * root.row-height,
+            -root.selected * root.row-height);
+    }
+
+    function launch(index: int) {
+        if (index >= 0 && index < root.apps.length) {
+            root.launch-requested(root.apps[index].id);
+        }
+    }
+
+    Overlay {
+        border-radius: Tokens.corner-radius-large;
+
+        VerticalLayout {
+            padding: Tokens.spacing-medium;
+            spacing: Tokens.spacing-medium;
+
+            field := SearchField {
+                vertical-stretch: 0;
+                placeholder-text: "Search applications";
+                edited(text) => {
+                    root.search-changed(text);
+                    root.selected = 0;
+                    list.content-y = 0px;
+                }
+                accepted => { root.launch(root.selected); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.close-requested();
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow || event.text == Key.Tab || (event.modifiers.control && event.text == "n")) {
+                        root.select(root.selected + 1);
+                        return accept;
+                    }
+                    if (event.text == Key.UpArrow || event.text == Key.Backtab || (event.modifiers.control && event.text == "p")) {
+                        root.select(root.selected - 1);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            if root.apps.length == 0: Text {
+                vertical-stretch: 1;
+                text: "No application found";
+                color: Tokens.on(Ground.overlay).text-secondary;
+                font-size: Tokens.font-size-normal;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            list := Flickable {
+                visible: root.apps.length > 0;
+                vertical-stretch: root.apps.length > 0 ? 1 : 0;
+                content-height: root.apps.length * root.row-height;
+
+                for app[index] in root.apps: Rectangle {
+                    y: index * root.row-height;
+                    width: list.width;
+                    height: root.row-height;
+                    border-radius: Tokens.corner-radius;
+                    background: index == root.selected ? Tokens.on(Ground.overlay).selected : transparent;
+
+                    HorizontalLayout {
+                        padding-left: Tokens.spacing-medium;
+                        padding-right: Tokens.spacing-medium;
+                        spacing: Tokens.spacing-medium + Tokens.spacing-small;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+
+                            if app.has-icon: Image {
+                                source: app.icon;
+                                width: 32px;
+                                height: 32px;
+                                image-fit: contain;
+                            }
+
+                            if !app.has-icon: Icon {
+                                source: TablerIcons.app-window;
+                                colorize: Tokens.on(Ground.overlay).text-secondary;
+                                width: 32px;
+                                height: 32px;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+
+                            Text {
+                                text: app.name;
+                                color: Tokens.text-primary;
+                                font-size: Tokens.font-size-normal;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+
+                            if app.comment != "": Text {
+                                text: app.comment;
+                                color: Tokens.on(Ground.overlay).text-secondary;
+                                font-size: Tokens.font-size-small;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        // Only when the pointer moves: a list that changes
+                        // under a resting pointer must not take the selection.
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.move) {
+                                root.selected = index;
+                            }
+                        }
+                        clicked => { root.launch(index); }
+                    }
+                }
+            }
+        }
+    }
+}

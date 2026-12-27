@@ -22,10 +22,10 @@ Modern, elegant Wayland desktop shell designed for Hyprland on NixOS, built with
 -| @dir(apps/desktop) (`deskmat`) -- Main desktop shell executable and daemon.
 -| @dir(apps/cli) (`deskmatctl`) -- Command-line client that controls the running shell over IPC.
 -| @dir(apps/settings) (`deskmat-settings`) -- Standalone settings window.
--| @dir(crates/deskmat-core) (`deskmat-core`) -- Core domain types, system configuration, and event bus definitions.
+-| @dir(crates/deskmat-core) (`deskmat-core`) -- Domain types, configuration, and the events services send.
 -| @dir(crates/deskmat-ipc) (`deskmat-ipc`) -- Local Unix socket IPC protocol, server, and client.
--| @dir(crates/deskmat-platform) (`deskmat-platform`) -- Wayland layer-shell integration, event loop (calloop), and Slint custom platform with software renderer.
--| @dir(crates/deskmat-services) (`deskmat-services`) -- Async services for Hyprland IPC, system telemetry, MPRIS2, and notifications.
+-| @dir(crates/deskmat-platform) (`deskmat-platform`) -- Slint windows on Wayland layer-shell surfaces: event loop, software rendering at any scale, input, and input methods.
+-| @dir(crates/deskmat-services) (`deskmat-services`) -- Services for applications, icons, Hyprland IPC, system telemetry, media players, and notifications.
 -| @dir(crates/deskmat-ui) (`deskmat-ui`) -- Slint UI components, themes, and presentation models.
 
 ==[ Building and Running ]

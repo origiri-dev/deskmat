@@ -3,39 +3,26 @@
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
-use anyhow::Result;
+
+use anyhow::{Context, Result};
 use tokio::sync::mpsc;
 
-use deskmat_core::events::ShellEvent;
+use deskmat_core::events::{ShellEvent, Telemetry};
 use deskmat_core::models::{BatteryState, BatteryStatus, CpuStatus, MemoryStatus};
 
-/// Telemetry polling service.
-pub struct SystemMonitorService {
-    interval: Duration,
-}
-
-impl SystemMonitorService {
-    pub fn new(interval: Duration) -> Self {
-        Self { interval }
-    }
-
-    /// Run the polling loop and send system events.
-    pub async fn run(&self, tx: mpsc::Sender<ShellEvent>) -> Result<()> {
-        let mut interval_timer = tokio::time::interval(self.interval);
-        loop {
-            interval_timer.tick().await;
-
-            if let Ok(battery) = read_battery_status() {
-                let _ = tx.send(ShellEvent::BatteryUpdated(battery)).await;
-            }
-
-            if let Ok(memory) = read_memory_status() {
-                let _ = tx.send(ShellEvent::MemoryUpdated(memory)).await;
-            }
-
-            if let Ok(cpu) = read_cpu_status() {
-                let _ = tx.send(ShellEvent::CpuUpdated(cpu)).await;
-            }
+/// Report the machine's state every `every` for as long as anyone listens.
+pub async fn run(events: mpsc::Sender<ShellEvent>, every: Duration) {
+    let mut timer = tokio::time::interval(every);
+    let mut cpu = CpuMeter::default();
+    loop {
+        timer.tick().await;
+        let telemetry = Telemetry {
+            battery: read_battery_status().ok(),
+            cpu: cpu.read().ok(),
+            memory: read_memory_status().ok(),
+        };
+        if events.send(ShellEvent::Telemetry(telemetry)).await.is_err() {
+            return;
         }
     }
 }
@@ -125,33 +112,56 @@ fn parse_meminfo_kb(line: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Read CPU status from `/proc/stat`.
-pub fn read_cpu_status() -> Result<CpuStatus> {
-    let stat = fs::read_to_string("/proc/stat")?;
-    for line in stat.lines() {
-        if line.starts_with("cpu ") {
-            let parts: Vec<u64> = line
-                .split_whitespace()
-                .skip(1)
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            if parts.len() >= 4 {
-                let idle = parts[3];
-                let total: u64 = parts.iter().sum();
-                let usage = if total > 0 {
-                    ((total - idle) as f32 / total as f32) * 100.0
-                } else {
-                    0.0
-                };
-                return Ok(CpuStatus {
-                    total_usage_percentage: usage,
-                    per_core_usage: vec![],
-                    temperature_celsius: None,
-                });
-            }
-        }
+/// Measures how busy the CPU was since the last reading.
+#[derive(Debug, Default)]
+struct CpuMeter {
+    last: CpuTimes,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct CpuTimes {
+    idle: u64,
+    total: u64,
+}
+
+impl CpuMeter {
+    fn read(&mut self) -> Result<CpuStatus> {
+        let stat = fs::read_to_string("/proc/stat")?;
+        let now = parse_cpu_times(&stat).context("Could not parse /proc/stat")?;
+        Ok(CpuStatus {
+            total_usage_percentage: self.advance(now),
+            per_core_usage: vec![],
+            temperature_celsius: None,
+        })
     }
-    anyhow::bail!("Could not parse CPU stats from /proc/stat")
+
+    fn advance(&mut self, now: CpuTimes) -> f32 {
+        let total = now.total.saturating_sub(self.last.total);
+        let idle = now.idle.saturating_sub(self.last.idle);
+        self.last = now;
+        if total == 0 {
+            return 0.0;
+        }
+        total.saturating_sub(idle) as f32 / total as f32 * 100.0
+    }
+}
+
+fn parse_cpu_times(stat: &str) -> Option<CpuTimes> {
+    let times: Vec<u64> = stat
+        .lines()
+        .next()?
+        .strip_prefix("cpu ")?
+        .split_whitespace()
+        // The guest times after the eighth are already part of user and nice.
+        .take(8)
+        .filter_map(|time| time.parse().ok())
+        .collect();
+    // Waiting for a disk is idle too.
+    let idle = times.get(3)? + times.get(4).copied().unwrap_or(0);
+    Some(CpuTimes {
+        idle,
+        total: times.iter().sum(),
+    })
 }
 
 #[cfg(test)]
@@ -162,5 +172,25 @@ mod tests {
     fn test_parse_meminfo_kb() {
         let line = "MemTotal:       32658428 kB";
         assert_eq!(parse_meminfo_kb(line), 32658428);
+    }
+
+    #[test]
+    fn cpu_use_is_measured_between_readings() {
+        let mut meter = CpuMeter::default();
+        let first = parse_cpu_times("cpu  50 0 50 800 100 0 0 0 9 9\ncpu0 1 1 1 1\n").unwrap();
+        assert_eq!(
+            first,
+            CpuTimes {
+                idle: 900,
+                total: 1000
+            }
+        );
+        meter.advance(first);
+        let busy = CpuTimes {
+            idle: 925,
+            total: 1100,
+        };
+        assert_eq!(meter.advance(busy), 75.0);
+        assert_eq!(meter.advance(busy), 0.0);
     }
 }

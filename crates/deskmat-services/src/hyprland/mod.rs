@@ -1,171 +1,146 @@
 //! Hyprland IPC client and event listener.
 
+use std::env;
 use std::path::PathBuf;
-use anyhow::{Context, Result};
-use directories::BaseDirs;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use deskmat_core::events::ShellEvent;
+use deskmat_core::models::Workspace;
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, warn};
+use tokio::time::{Instant, timeout_at};
+use tracing::info;
 
-use deskmat_core::events::ShellEvent;
-use deskmat_core::models::{WindowInfo, Workspace};
+/// Events come in bursts; this long after the first, the state is asked for once.
+const BURST: Duration = Duration::from_millis(20);
 
-/// Raw Hyprland workspace JSON response schema.
 #[derive(Debug, Deserialize)]
-struct HyprlandWorkspaceJson {
-    id: i32,
+struct RawWorkspace {
+    /// Hyprland leaves it out for workspaces that have a name only.
+    id: Option<i32>,
     name: String,
     #[serde(default)]
     monitor: String,
     #[serde(default)]
     windows: u32,
+    #[serde(default, rename = "lastwindowtitle")]
+    window_title: String,
 }
 
-/// Raw Hyprland active window JSON response schema.
 #[derive(Debug, Deserialize)]
-struct HyprlandActiveWindowJson {
-    #[serde(default)]
-    address: String,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    class: String,
-    #[serde(default)]
-    floating: bool,
+struct RawMonitor {
+    name: String,
+    #[serde(rename = "activeWorkspace")]
+    shown: RawShown,
 }
 
-/// Client for communicating with the Hyprland compositor.
+#[derive(Debug, Deserialize)]
+struct RawShown {
+    name: String,
+}
+
+/// Client for the Hyprland the shell runs in.
+#[derive(Debug, Clone)]
 pub struct HyprlandService {
-    instance_signature: Option<String>,
+    /// Where its sockets are.
+    dir: Option<PathBuf>,
 }
 
 impl HyprlandService {
-    /// Create a new Hyprland service instance.
     pub fn new() -> Self {
-        let instance_signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok();
-        if instance_signature.is_none() {
-            warn!("HYPRLAND_INSTANCE_SIGNATURE is not set; Hyprland IPC might not be available");
-        }
-        Self { instance_signature }
+        let dir = env::var_os("XDG_RUNTIME_DIR")
+            .zip(env::var_os("HYPRLAND_INSTANCE_SIGNATURE"))
+            .map(|(runtime, instance)| PathBuf::from(runtime).join("hypr").join(instance));
+        Self { dir }
     }
 
-    fn runtime_dir() -> Result<PathBuf> {
-        std::env::var("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .or_else(|_| {
-                BaseDirs::new()
-                    .and_then(|dirs| dirs.runtime_dir().map(|p| p.to_path_buf()))
-                    .context("Failed to resolve XDG runtime directory")
-            })
-    }
-
-    /// Path to Hyprland's command socket (`.socket.sock`).
-    pub fn command_socket_path(&self) -> Result<PathBuf> {
-        let sig = self
-            .instance_signature
+    async fn connect(&self, socket: &str) -> Result<UnixStream> {
+        let path = self
+            .dir
             .as_ref()
-            .context("HYPRLAND_INSTANCE_SIGNATURE not set")?;
-        let runtime = Self::runtime_dir()?;
-        Ok(runtime.join("hypr").join(sig).join(".socket.sock"))
-    }
-
-    /// Path to Hyprland's event stream socket (`.socket2.sock`).
-    pub fn event_socket_path(&self) -> Result<PathBuf> {
-        let sig = self
-            .instance_signature
-            .as_ref()
-            .context("HYPRLAND_INSTANCE_SIGNATURE not set")?;
-        let runtime = Self::runtime_dir()?;
-        Ok(runtime.join("hypr").join(sig).join(".socket2.sock"))
-    }
-
-    /// Dispatch a command to Hyprland (e.g. `dispatch workspace 2`).
-    pub async fn send_command(&self, cmd: &str) -> Result<String> {
-        let path = self.command_socket_path()?;
-        let mut stream = UnixStream::connect(&path)
+            .context("The shell does not run in Hyprland")?
+            .join(socket);
+        UnixStream::connect(&path)
             .await
-            .with_context(|| format!("Failed to connect to Hyprland socket at {}", path.display()))?;
-
-        stream.write_all(cmd.as_bytes()).await?;
-        stream.shutdown().await?;
-
-        let mut response = String::new();
-        let mut reader = BufReader::new(stream);
-        reader.read_to_string(&mut response).await?;
-        Ok(response)
+            .with_context(|| format!("Failed to connect to {}", path.display()))
     }
 
-    /// Switch active workspace.
-    pub async fn switch_workspace(&self, workspace_id: i32) -> Result<()> {
-        let cmd = format!("dispatch workspace {workspace_id}");
-        let resp = self.send_command(&cmd).await?;
-        debug!("Workspace switch response: {resp}");
-        Ok(())
+    async fn ask(&self, request: &str) -> Result<String> {
+        let mut stream = self.connect(".socket.sock").await?;
+        stream.write_all(request.as_bytes()).await?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await?;
+        Ok(answer)
     }
 
-    /// Query the current list of workspaces from Hyprland via `j/workspaces`.
-    pub async fn query_workspaces(&self) -> Result<Vec<Workspace>> {
-        let resp = self.send_command("j/workspaces").await?;
-        let list: Vec<HyprlandWorkspaceJson> = serde_json::from_str(&resp)?;
-        let mut workspaces: Vec<Workspace> = list
-            .into_iter()
-            .map(|raw| Workspace {
-                id: raw.id,
-                name: raw.name,
-                monitor: raw.monitor,
-                windows_count: raw.windows,
-                is_active: false,
-                is_urgent: false,
-            })
-            .collect();
-        workspaces.sort_by_key(|w| w.id);
-        Ok(workspaces)
+    /// Switch to the workspace `selector` names: a number, or `name:` and a name.
+    pub async fn switch_workspace(&self, selector: &str) -> Result<()> {
+        self.dispatch(
+            &format!("hl.dsp.focus({{ workspace = {} }})", lua_string(selector)),
+            &format!("workspace {selector}"),
+        )
+        .await
     }
 
-    /// Query current active window via `j/activewindow`.
-    pub async fn query_active_window(&self) -> Result<Option<WindowInfo>> {
-        let resp = self.send_command("j/activewindow").await?;
-        if resp.trim().is_empty() || resp.trim() == "{}" {
-            return Ok(None);
+    /// Bring the window of the application `class` to the front, wherever it is.
+    pub async fn focus_window(&self, class: &str) -> Result<()> {
+        let selector = format!("class:^({class})$");
+        self.dispatch(
+            &format!("hl.dsp.focus({{ window = {} }})", lua_string(&selector)),
+            &format!("focuswindow {selector}"),
+        )
+        .await
+    }
+
+    /// Which of the two forms Hyprland takes depends on the language of its
+    /// configuration, which it does not tell.
+    async fn dispatch(&self, lua: &str, plain: &str) -> Result<()> {
+        let mut refused = Vec::new();
+        for form in [lua, plain] {
+            let answer = self.ask(&format!("dispatch {form}")).await?;
+            if answer.trim() == "ok" {
+                return Ok(());
+            }
+            refused.push(answer.trim().to_string());
         }
-        let raw: HyprlandActiveWindowJson = serde_json::from_str(&resp)?;
-        if raw.class.is_empty() && raw.title.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(WindowInfo {
-                address: raw.address,
-                title: raw.title,
-                class: raw.class,
-                workspace_id: 0,
-                is_fullscreen: false,
-                is_floating: raw.floating,
-            }))
-        }
+        bail!("Hyprland refused: {}", refused.join(" / "))
     }
 
-    /// Start listening to Hyprland events and forwarding them to the shell event channel.
-    pub async fn start_event_listener(&self, tx: mpsc::Sender<ShellEvent>) -> Result<()> {
-        let path = self.event_socket_path()?;
-        let stream = UnixStream::connect(&path)
-            .await
-            .with_context(|| format!("Failed to connect to Hyprland event socket at {}", path.display()))?;
+    /// Every workspace but the special ones, which overlay the others.
+    pub async fn workspaces(&self) -> Result<Vec<Workspace>> {
+        read_workspaces(
+            &self.ask("j/workspaces").await?,
+            &self.ask("j/monitors").await?,
+        )
+    }
 
-        info!("Connected to Hyprland event socket at {}", path.display());
-        let reader = BufReader::new(stream);
-        let mut lines = reader.lines();
-
-        while let Some(line) = lines.next_line().await? {
-            if let Some(event) = parse_hyprland_event(&line) {
-                if let Err(e) = tx.send(event).await {
-                    error!("Failed to send Hyprland event: {e}");
+    /// Report the workspaces now and after every change, until the
+    /// compositor goes or nobody listens.
+    pub async fn run(&self, events: mpsc::Sender<ShellEvent>) -> Result<()> {
+        let mut lines = BufReader::new(self.connect(".socket2.sock").await?).lines();
+        info!("Following Hyprland");
+        loop {
+            events
+                .send(ShellEvent::WorkspacesChanged(self.workspaces().await?))
+                .await?;
+            loop {
+                let Some(line) = lines.next_line().await? else {
+                    return Ok(());
+                };
+                if changes_workspaces(&line) {
                     break;
                 }
             }
+            let end = Instant::now() + BURST;
+            while let Ok(line) = timeout_at(end, lines.next_line()).await {
+                if line?.is_none() {
+                    return Ok(());
+                }
+            }
         }
-
-        Ok(())
     }
 }
 
@@ -175,38 +150,65 @@ impl Default for HyprlandService {
     }
 }
 
-/// Parse raw Hyprland event line (`EVENT>>DATA`).
-pub fn parse_hyprland_event(raw: &str) -> Option<ShellEvent> {
-    let (event_name, data) = raw.split_once(">>")?;
-    match event_name {
-        "workspace" => {
-            if let Ok(id) = data.parse::<i32>() {
-                Some(ShellEvent::WorkspaceChanged {
-                    active_id: id,
-                    workspaces: vec![Workspace::new(id, data, "")],
-                })
-            } else {
-                None
-            }
+fn read_workspaces(workspaces: &str, monitors: &str) -> Result<Vec<Workspace>> {
+    let workspaces: Vec<RawWorkspace> =
+        serde_json::from_str(workspaces).context("Hyprland's workspaces are not as expected")?;
+    let monitors: Vec<RawMonitor> =
+        serde_json::from_str(monitors).context("Hyprland's monitors are not as expected")?;
+    let mut workspaces: Vec<Workspace> = workspaces
+        .into_iter()
+        .filter(|raw| !raw.name.starts_with("special"))
+        .map(|raw| Workspace {
+            is_shown: monitors
+                .iter()
+                .any(|monitor| monitor.name == raw.monitor && monitor.shown.name == raw.name),
+            // Older versions make up negative ids for those with a name only.
+            id: raw.id.filter(|id| *id > 0),
+            name: raw.name,
+            monitor: raw.monitor,
+            windows_count: raw.windows,
+            window_title: raw.window_title,
+        })
+        .collect();
+    // Numbers first, then names.
+    workspaces
+        .sort_by(|a, b| (a.id.is_none(), a.id, &a.name).cmp(&(b.id.is_none(), b.id, &b.name)));
+    Ok(workspaces)
+}
+
+/// Whether an event line (`EVENT>>DATA`) is about what the bar shows.
+fn changes_workspaces(line: &str) -> bool {
+    let event = line.split(">>").next().unwrap_or_default();
+    matches!(
+        event,
+        "workspace"
+            | "createworkspace"
+            | "destroyworkspace"
+            | "moveworkspace"
+            | "renameworkspace"
+            | "focusedmon"
+            | "monitoradded"
+            | "monitorremoved"
+            | "openwindow"
+            | "closewindow"
+            | "movewindow"
+            | "activewindow"
+            | "windowtitle"
+    )
+}
+
+fn lua_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
         }
-        "activewindow" => {
-            let (class, title) = data.split_once(',')?;
-            if class.is_empty() && title.is_empty() {
-                Some(ShellEvent::ActiveWindowChanged(None))
-            } else {
-                Some(ShellEvent::ActiveWindowChanged(Some(WindowInfo {
-                    address: String::new(),
-                    title: title.to_string(),
-                    class: class.to_string(),
-                    workspace_id: 0,
-                    is_fullscreen: false,
-                    is_floating: false,
-                })))
-            }
-        }
-        "focusedmon" => Some(ShellEvent::MonitorLayoutChanged),
-        _ => None,
     }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]
@@ -214,18 +216,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_hyprland_events() {
-        let raw = "workspace>>3";
-        let parsed = parse_hyprland_event(raw);
-        assert!(matches!(parsed, Some(ShellEvent::WorkspaceChanged { active_id: 3, .. })));
+    fn every_monitor_shows_its_own_workspace() {
+        // As Hyprland 0.57 answers: names only have no id.
+        let workspaces = r#"[
+            {"address":"21","id":21,"type":"normal","name":"21","monitor":"B","windows":2,"lastwindowtitle":"Paint"},
+            {"address":"special:x","type":"special","name":"special:x","monitor":"A","windows":1},
+            {"address":"mail","type":"named","name":"mail","monitor":"A","windows":0},
+            {"address":"1","id":1,"type":"normal","name":"1","monitor":"A","windows":1,"lastwindowtitle":"Files"}
+        ]"#;
+        let monitors = r#"[
+            {"id":0,"name":"A","activeWorkspace":{"id":1,"name":"1"},"focused":true},
+            {"id":1,"name":"B","activeWorkspace":{"id":21,"name":"21"},"focused":false}
+        ]"#;
+        let read = read_workspaces(workspaces, monitors).unwrap();
+        let seen: Vec<_> = read
+            .iter()
+            .map(|w| (w.id, w.name.as_str(), w.monitor.as_str(), w.is_shown))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (Some(1), "1", "A", true),
+                (Some(21), "21", "B", true),
+                (None, "mail", "A", false),
+            ]
+        );
+        assert_eq!(read[1].window_title, "Paint");
+    }
 
-        let raw_window = "activewindow>>kitty,fish";
-        let parsed_window = parse_hyprland_event(raw_window);
-        if let Some(ShellEvent::ActiveWindowChanged(Some(w))) = parsed_window {
-            assert_eq!(w.class, "kitty");
-            assert_eq!(w.title, "fish");
-        } else {
-            panic!("Expected activewindow parsed");
-        }
+    #[test]
+    fn only_events_the_bar_shows_count() {
+        assert!(changes_workspaces("workspace>>3"));
+        assert!(changes_workspaces("windowtitle>>5baa"));
+        assert!(!changes_workspaces("activelayout>>a,b"));
+    }
+
+    #[test]
+    fn names_stay_inside_their_string() {
+        assert_eq!(lua_string(r#"name:a"b\c"#), r#""name:a\"b\\c""#);
     }
 }

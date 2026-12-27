@@ -1,13 +1,10 @@
-//! `deskmat-services`: System, Hyprland, Notification, MPRIS, and Desktop App services for `deskmat`.
+//! `deskmat-services`: applications, icons, Hyprland, notifications, media players and
+//! telemetry for `deskmat`.
 
 pub mod apps;
 pub mod hyprland;
-pub mod mpris;
+pub mod icons;
+pub mod media;
 pub mod notifications;
 pub mod system;
-
-pub use apps::{filter_applications, scan_applications, DesktopApp};
-pub use hyprland::HyprlandService;
-pub use mpris::MprisService;
-pub use notifications::NotificationServer;
-pub use system::SystemMonitorService;
+mod uri;

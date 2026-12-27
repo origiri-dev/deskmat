@@ -8,14 +8,18 @@ build = "build.rs"
 
 [dependencies]
 anyhow = { workspace = true }
+clap = { workspace = true }
 deskmat-core = { workspace = true }
 deskmat-ipc = { workspace = true }
+deskmat-services = { workspace = true }
 origiri = { workspace = true }
+# For its image decoders, which the embedded icons need.
+i-slint-core = { workspace = true }
+origiri-appearance = { workspace = true }
+origiri-settings = { workspace = true }
 origiri-theme = { workspace = true }
 slint = { workspace = true, features = ["backend-winit-wayland", "renderer-software"] }
 tokio = { workspace = true }
-tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }

@@ -42,10 +42,10 @@ Workspace members:
 - `apps/desktop` (`deskmat`): Main desktop shell binary daemon
 - `apps/cli` (`deskmatctl`): Command-line client that controls the running shell over IPC
 - `apps/settings` (`deskmat-settings`): Standalone settings window
-- `crates/deskmat-core`: Core configuration, domain models, shared events
+- `crates/deskmat-core`: Configuration, domain models, and the events services send
 - `crates/deskmat-ipc`: Local Unix socket IPC protocol, server, and client
-- `crates/deskmat-platform`: Wayland layer-shell runtime, calloop event loop, Slint custom platform with software renderer
-- `crates/deskmat-services`: Hyprland IPC, system status, MPRIS, notification services
+- `crates/deskmat-platform`: Slint windows on Wayland layer-shell surfaces, described by a `SurfaceSpec`; event loop, input, and input methods
+- `crates/deskmat-services`: Applications, icons, Hyprland IPC, system status, media player, and notification services
 - `crates/deskmat-ui`: Slint UI components, themes, and binding adapters
 
 Read `CONTRIBUTING.md` for contribution workflows, commit conventions, and verification steps.

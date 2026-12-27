@@ -1,13 +1,19 @@
-//! `deskmat-platform`: Wayland layer-shell runtime, input handling, and Slint custom platform for `deskmat`.
+//! `deskmat-platform`: Slint windows on Wayland layer-shell surfaces.
+//!
+//! [`Windows::create`] makes a Slint window whose surface is described by
+//! a [`SurfaceSpec`]. Showing the window creates the surface, hiding it
+//! destroys the surface, and [`Surface::update`] changes the description at
+//! any time. The runtime carries each change to the compositor.
 
-pub mod input;
-pub mod renderer;
-pub mod runtime;
-pub mod wayland;
+mod keys;
+mod runtime;
+mod slint_platform;
+mod state;
+mod surface;
+mod text_input;
+mod window;
 
-pub use renderer::{DeskmatPlatform, LayerShellSoftwareWindow};
-pub use runtime::{next_dispatch_timeout, LayerShellRuntime, OverlaySurfaceConfig};
-pub use wayland::{
-    create_bar_layer_surface, create_overlay_layer_surface, DeskmatWaylandState,
-    SurfaceConfigureState,
-};
+pub use runtime::{ShellRuntime, Windows};
+pub use surface::{Margin, Surface, SurfaceSpec};
+
+pub use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};

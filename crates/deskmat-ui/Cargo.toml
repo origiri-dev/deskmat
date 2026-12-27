@@ -9,11 +9,13 @@ build = "build.rs"
 [dependencies]
 deskmat-core = { workspace = true }
 origiri = { workspace = true }
-origiri-theme = { workspace = true }
-origiri-icons = { workspace = true }
+origiri-appearance = { workspace = true }
 slint = { workspace = true }
-anyhow = { workspace = true }
-tracing = { workspace = true }
+# For its image decoders, which the embedded icons need.
+i-slint-core = { workspace = true }
+
+[dev-dependencies]
+origiri-theme = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }

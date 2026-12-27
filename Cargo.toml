@@ -30,12 +30,14 @@ deskmat-services = { path = "crates/deskmat-services" }
 deskmat-ui = { path = "crates/deskmat-ui" }
 
 # Origiri Frameworks
-origiri = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri" }
-origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri-build" }
-origiri-theme = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri-theme", features = [
-  "os",
+origiri = { git = "https://github.com/origiri-dev/origiri-frameworks.git", package = "origiri" }
+origiri-appearance = { git = "https://github.com/origiri-dev/origiri-frameworks.git", package = "origiri-appearance", features = [
+  "system",
 ] }
-origiri-icons = { git = "https://github.com/kakusika/origiri-frameworks.git", package = "origiri-icons" }
+origiri-build = { git = "https://github.com/origiri-dev/origiri-frameworks.git", package = "origiri-build" }
+origiri-settings = { git = "https://github.com/origiri-dev/origiri-frameworks.git", package = "origiri-settings" }
+origiri-theme = { git = "https://github.com/origiri-dev/origiri-frameworks.git", package = "origiri-theme" }
+origiri-icons = { git = "https://github.com/origiri-dev/origiri-frameworks.git", package = "origiri-icons" }
 
 # Slint GUI toolkit (software renderer)
 slint = { version = "1.19", default-features = false, features = [
@@ -44,7 +46,13 @@ slint = { version = "1.19", default-features = false, features = [
   "std",
 ] }
 slint-build = "1.19"
-i-slint-core = "1.19"
+# The window adapter uses Slint's internals (cursor, input methods), which have
+# no semver: this must match the resolved `slint` exactly. Bump them together.
+i-slint-core = { version = "=1.19.1", features = [
+  "image-decoders",
+  "image-default-formats",
+  "svg",
+] }
 
 # Wayland & Layer Shell
 calloop = "0.13"
@@ -53,9 +61,11 @@ smithay-client-toolkit = { version = "0.19", default-features = false, features 
   "calloop",
   "xkbcommon",
 ] }
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client"] }
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols = { version = "0.32", features = [
+  "client",
+  "staging",
+  "unstable",
+] }
 
 # Async, System & Utilities
 anyhow = "1"
@@ -71,6 +81,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 clap = { version = "4.6", features = ["derive"] }
 directories = "6.0"
+freedesktop-icons = "0.4"
 zbus = { version = "5.5", default-features = false, features = ["tokio"] }
 
 [profile.dev.package."*"]

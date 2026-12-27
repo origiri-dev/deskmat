@@ -1,0 +1,372 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { PressableWash } from "@origiri/assembly/pressable_wash.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+export struct WorkspaceItem {
+    // What Hyprland switches to it by.
+    selector: string,
+    name: string,
+    is-active: bool,
+    windows-count: int,
+}
+
+// What the bar shows and does. Every window has its own.
+export global BarState {
+    in property <float> ground-opacity: 1;
+    in-out property <[WorkspaceItem]> workspaces;
+    in property <string> window-title;
+    in property <string> time;
+    // Empty for what the machine does not have.
+    in property <string> cpu;
+    in property <string> memory;
+    in property <string> battery;
+    in property <bool> battery-charging;
+    // Empty while no player has anything to play.
+    in property <string> media-title;
+    in property <bool> media-playing;
+    in property <bool> media-open;
+    in property <int> notification-count;
+    in property <bool> launcher-open;
+    in property <bool> notifications-open;
+
+    callback workspace-clicked(selector: string);
+    callback launcher-clicked();
+    callback media-clicked();
+    callback notifications-clicked();
+    callback settings-clicked();
+}
+
+// The ground of a group of things on the bar, with the wallpaper around it.
+component Island inherits Rectangle {
+    background: Tokens.surface.with-alpha(BarState.ground-opacity);
+    border-radius: Tokens.corner-radius-large;
+    border-width: Tokens.border-width;
+    border-color: Tokens.on(Ground.surface).border;
+}
+
+component BarText inherits Text {
+    color: Tokens.text-primary;
+    font-size: Tokens.font-size-small;
+    font-weight: 600;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// An icon in the middle of its place.
+component BarIcon inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint;
+
+    min-width: 16px;
+    min-height: 16px;
+
+    Icon {
+        x: round((parent.width - self.width) / 2 / 1px) * 1px;
+        y: round((parent.height - self.height) / 2 / 1px) * 1px;
+        source: root.icon;
+        colorize: root.tint;
+    }
+}
+
+component BarButton inherits PressableWash {
+    out property <color> foreground: root.open ? Tokens.text-on-accent : Tokens.text-primary;
+
+    ground: Ground.surface;
+    border-radius: Tokens.corner-radius;
+    background: root.open ? Tokens.accent
+        : self.highlighted ? Tokens.on(Ground.surface).hover
+        : transparent;
+}
+
+component LauncherButton inherits BarButton {
+    open: BarState.launcher-open;
+    clicked => { BarState.launcher-clicked(); }
+
+    BarIcon {
+        icon: TablerIcons.apps;
+        tint: root.foreground;
+    }
+}
+
+component SettingsButton inherits BarButton {
+    clicked => { BarState.settings-clicked(); }
+
+    BarIcon {
+        icon: TablerIcons.settings;
+        tint: root.foreground;
+    }
+}
+
+component WorkspaceButton inherits BarButton {
+    in property <WorkspaceItem> workspace;
+    // How long its name is.
+    out property <length> name-width: name.preferred-width;
+
+    open: root.workspace.is-active;
+    clicked => { BarState.workspace-clicked(root.workspace.selector); }
+
+    name := BarText {
+        width: 100%;
+        height: 100%;
+        text: root.workspace.name;
+        color: root.workspace.is-active || root.workspace.windows-count > 0 ? root.foreground
+            : Tokens.on(Ground.surface).text-disabled;
+        overflow: elide;
+    }
+}
+
+// An icon and what belongs to it: beside it, or below it on a vertical bar.
+component Labelled inherits Rectangle {
+    in property <bool> vertical;
+    in property <image> icon;
+    in property <color> icon-color;
+    in property <string> text;
+    in property <color> text-color: Tokens.text-primary;
+    // Longer text is cut.
+    in property <length> max-text-width: 1000px;
+
+    // One layout for both, whose size always counts: that of a layout under
+    // an `if` does not reach what is around it.
+    GridLayout {
+        padding-left: root.vertical ? 0px : Tokens.spacing-medium;
+        padding-right: self.padding-left;
+        padding-top: root.vertical ? Tokens.spacing-medium : 0px;
+        padding-bottom: self.padding-top;
+        spacing: root.text == "" ? 0px : Tokens.spacing-small;
+
+        BarIcon {
+            row: 0;
+            col: 0;
+            icon: root.icon;
+            tint: root.icon-color;
+        }
+
+        // Without text it takes no room, not even a line's height.
+        Rectangle {
+            row: root.vertical ? 1 : 0;
+            col: root.vertical ? 0 : 1;
+            min-width: root.text == "" ? 0px : min(root.max-text-width, label.preferred-width);
+            min-height: root.text == "" ? 0px : label.preferred-height;
+            // The label itself would ask for all of its text.
+            preferred-width: self.min-width;
+            preferred-height: self.min-height;
+
+            label := BarText {
+                width: 100%;
+                height: 100%;
+                text: root.text;
+                color: root.text-color;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Something the machine reports.
+component Reading inherits Labelled {
+    background: Tokens.surface-raised;
+    border-radius: Tokens.corner-radius;
+    icon-color: Tokens.accent;
+}
+
+component CpuReading inherits Reading {
+    icon: TablerIcons.cpu;
+    text: BarState.cpu;
+}
+
+component MemoryReading inherits Reading {
+    icon: TablerIcons.activity;
+    text: BarState.memory;
+}
+
+component BatteryReading inherits Reading {
+    icon: BarState.battery-charging ? TablerIcons.battery-charging : TablerIcons.battery-4;
+    icon-color: Tokens.success;
+    text: BarState.battery;
+}
+
+component Clock inherits Reading {
+    icon: TablerIcons.clock;
+    text: BarState.time;
+}
+
+component MediaButton inherits BarButton {
+    in property <bool> vertical;
+
+    open: BarState.media-open;
+    min-width: content.min-width;
+    min-height: content.min-height;
+    preferred-width: content.preferred-width;
+    preferred-height: content.preferred-height;
+    clicked => { BarState.media-clicked(); }
+
+    content := Labelled {
+        vertical: root.vertical;
+        icon: BarState.media-playing ? TablerIcons.music : TablerIcons.player-pause;
+        icon-color: BarState.media-open ? root.foreground : Tokens.accent;
+        // A vertical bar is too narrow for the title.
+        text: root.vertical ? "" : BarState.media-title;
+        text-color: root.foreground;
+        max-text-width: 200px;
+    }
+}
+
+component NotificationsButton inherits BarButton {
+    in property <bool> vertical;
+
+    open: BarState.notifications-open;
+    min-width: content.min-width;
+    min-height: content.min-height;
+    preferred-width: content.preferred-width;
+    preferred-height: content.preferred-height;
+    clicked => { BarState.notifications-clicked(); }
+
+    content := Labelled {
+        vertical: root.vertical;
+        icon: BarState.notification-count > 0 ? TablerIcons.bell-ringing : TablerIcons.bell;
+        icon-color: root.foreground;
+        text: BarState.notification-count > 0 ? BarState.notification-count : "";
+        text-color: root.foreground;
+    }
+}
+
+component HorizontalBar inherits HorizontalLayout {
+    spacing: Tokens.spacing-medium;
+
+    Island {
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+
+            LauncherButton {
+                width: self.height;
+            }
+
+            for workspace in BarState.workspaces: WorkspaceButton {
+                workspace: workspace;
+                width: max(workspace.is-active ? 34px : 28px, self.name-width + Tokens.spacing-medium * 2);
+                animate width { duration: Tokens.anim-short * 1ms; easing: ease-out; }
+            }
+        }
+    }
+
+    Island {
+        horizontal-stretch: 1;
+
+        HorizontalLayout {
+            padding: Tokens.spacing-small;
+
+            BarText {
+                min-width: 0px;
+                text: BarState.window-title;
+                overflow: elide;
+            }
+        }
+    }
+
+    Island {
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+
+            if BarState.media-title != "": MediaButton { }
+
+            if BarState.cpu != "": CpuReading { }
+
+            if BarState.memory != "": MemoryReading { }
+
+            if BarState.battery != "": BatteryReading { }
+
+            Clock { }
+
+            NotificationsButton { }
+
+            SettingsButton {
+                width: self.height;
+            }
+        }
+    }
+}
+
+// Without the window's title, for which it is too narrow.
+component VerticalBar inherits VerticalLayout {
+    spacing: Tokens.spacing-medium;
+
+    Island {
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+
+            LauncherButton {
+                height: self.width;
+            }
+
+            for workspace in BarState.workspaces: WorkspaceButton {
+                workspace: workspace;
+                height: workspace.is-active ? 34px : 28px;
+                animate height { duration: Tokens.anim-short * 1ms; easing: ease-out; }
+            }
+        }
+    }
+
+    Island {
+        vertical-stretch: 1;
+    }
+
+    Island {
+        vertical-stretch: 0;
+
+        VerticalLayout {
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+
+            if BarState.media-title != "": MediaButton {
+                vertical: true;
+            }
+
+            if BarState.cpu != "": CpuReading {
+                vertical: true;
+            }
+
+            if BarState.memory != "": MemoryReading {
+                vertical: true;
+            }
+
+            if BarState.battery != "": BatteryReading {
+                vertical: true;
+            }
+
+            Clock {
+                vertical: true;
+            }
+
+            NotificationsButton {
+                vertical: true;
+            }
+
+            SettingsButton {
+                height: self.width;
+            }
+        }
+    }
+}
+
+// No tooltips on the bar: the window ends at its edge, and so would they.
+export component MainBar inherits Window {
+    title: "deskmat-bar";
+    no-frame: true;
+    background: transparent;
+
+    // It runs along the side of the screen.
+    in-out property <bool> vertical;
+
+    if !root.vertical: HorizontalBar { }
+
+    if root.vertical: VerticalBar { }
+}

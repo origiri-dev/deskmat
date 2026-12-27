@@ -1,54 +1,16 @@
-//! Workspace and window models for Hyprland integration.
+//! Workspaces of the compositor.
 
-use serde::{Deserialize, Serialize};
-
-/// Identifies a display monitor.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct MonitorId(pub String);
-
-/// Display monitor description and geometry.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MonitorInfo {
-    pub id: MonitorId,
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub refresh_rate: f32,
-    pub scale: f32,
-    pub is_focused: bool,
-}
-
-/// Workspace state in Hyprland.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A workspace the user can switch to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Workspace {
-    pub id: i32,
+    /// `None` for one that has a name only.
+    pub id: Option<i32>,
     pub name: String,
+    /// The output it is on.
     pub monitor: String,
     pub windows_count: u32,
-    pub is_active: bool,
-    pub is_urgent: bool,
-}
-
-impl Workspace {
-    pub fn new(id: i32, name: impl Into<String>, monitor: impl Into<String>) -> Self {
-        Self {
-            id,
-            name: name.into(),
-            monitor: monitor.into(),
-            windows_count: 0,
-            is_active: false,
-            is_urgent: false,
-        }
-    }
-}
-
-/// Information about a toplevel window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WindowInfo {
-    pub address: String,
-    pub title: String,
-    pub class: String,
-    pub workspace_id: i32,
-    pub is_fullscreen: bool,
-    pub is_floating: bool,
+    /// The title of the window that has, or last had, the focus on it.
+    pub window_title: String,
+    /// Its output shows it.
+    pub is_shown: bool,
 }
