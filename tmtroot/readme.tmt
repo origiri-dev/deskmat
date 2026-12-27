@@ -9,28 +9,31 @@
 
 $macro.generated_by(self::path)
 
-=[ shlo ]
+=[ deskmat ]
 
-Modern, elegant Wayland desktop shell designed for Hyprland on NixOS, built with Slint and FemtoVG.
+Modern, elegant Wayland desktop shell designed for Hyprland on NixOS, built with Slint and its software renderer.
 
 ==[ Overview ]
 
-`shlo` provides a lightweight, GPU-accelerated desktop shell featuring status bars, launchers, notifications, and media controls integrated natively with Hyprland IPC and Wayland Layer Shell.
+`deskmat` provides a lightweight, software-rendered desktop shell featuring status bars, launchers, notifications, and media controls integrated natively with Hyprland IPC and Wayland Layer Shell.
 
 ==[ Architecture & Workspace Layout ]
 
--| @dir(apps/shlo) (`shlo`) -- Main desktop shell executable and daemon.
--| @dir(crates/shlo-core) (`shlo-core`) -- Core domain types, system configuration, and event bus definitions.
--| @dir(crates/shlo-platform) (`shlo-platform`) -- Wayland layer-shell integration, event loop (calloop), and Slint custom platform with FemtoVG renderer.
--| @dir(crates/shlo-services) (`shlo-services`) -- Async services for Hyprland IPC, system telemetry, MPRIS2, and notifications.
--| @dir(crates/shlo-ui) (`shlo-ui`) -- Slint UI components, themes, and presentation models.
+-| @dir(apps/desktop) (`deskmat`) -- Main desktop shell executable and daemon.
+-| @dir(apps/cli) (`deskmatctl`) -- Command-line client that controls the running shell over IPC.
+-| @dir(apps/settings) (`deskmat-settings`) -- Standalone settings window.
+-| @dir(crates/deskmat-core) (`deskmat-core`) -- Core domain types, system configuration, and event bus definitions.
+-| @dir(crates/deskmat-ipc) (`deskmat-ipc`) -- Local Unix socket IPC protocol, server, and client.
+-| @dir(crates/deskmat-platform) (`deskmat-platform`) -- Wayland layer-shell integration, event loop (calloop), and Slint custom platform with software renderer.
+-| @dir(crates/deskmat-services) (`deskmat-services`) -- Async services for Hyprland IPC, system telemetry, MPRIS2, and notifications.
+-| @dir(crates/deskmat-ui) (`deskmat-ui`) -- Slint UI components, themes, and presentation models.
 
 ==[ Building and Running ]
 
 ===[ Prerequisites ]
 
 -| Rust stable (2024 edition)
--| Wayland and graphics libraries (`libwayland`, `libxkbcommon`, `fontconfig`, `libGL`, `mesa`)
+-| Wayland and font libraries (`libwayland`, `libxkbcommon`, `fontconfig`)
 -| Or enter the development shell using Nix:
 ```bash
 `` nix develop
@@ -45,7 +48,7 @@ Modern, elegant Wayland desktop shell designed for Hyprland on NixOS, built with
 ===[ Build and Run Shell ]
 
 ```bash
-`` cargo run -p shlo
+`` cargo run -p deskmat
 ```
 
 ===[ Run Tests ]

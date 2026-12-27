@@ -6,7 +6,7 @@ default:
 
 # Fast type-check core, services, and UI crates without full binary linking.
 check-fast:
-    cargo check -p shlo-core -p shlo-services -p shlo-ui
+    cargo check -p deskmat-core -p deskmat-services -p deskmat-ui
 
 # Type-check the entire workspace.
 check:
@@ -14,7 +14,7 @@ check:
 
 # Run fast unit tests in core, services, and UI crates.
 test-fast:
-    cargo test -p shlo-core -p shlo-services -p shlo-ui
+    cargo test -p deskmat-core -p deskmat-services -p deskmat-ui
 
 # Run unit and integration tests across the workspace.
 test:
@@ -24,10 +24,10 @@ test:
 
 # Generate and update all derived documentation across the workspace.
 docs:
-    tomet export .
+    tomet-convert .
     tomet format -i .
 
 # Check that all documents match export targets and format cleanly.
 docs-check:
     tomet format --check .
-    tomet export --check .
+    tomet-convert --check .

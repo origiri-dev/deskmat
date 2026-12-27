@@ -1,6 +1,6 @@
 <!-- Generated from tmtroot/agents.tmt. Edit that, then `tomet export .`. -->
 
-# shlo
+# deskmat
 
 ## Core Philosophy & Principles
 
@@ -30,20 +30,23 @@ All Markdown files (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CLAUDE.md`) ar
 
 - Never edit a `.md` file directly.
 - Always edit the corresponding `.tmt` file under `tmtroot/`.
-- Run `just docs` (or `tomet export .`) to regenerate the Markdown artifacts, and verify with `just docs-check`.
+- Run `just docs` (or `tomet-convert .`) to regenerate the Markdown artifacts, and verify with `just docs-check`.
 - Direct edits to generated `.md` files will be overwritten and will fail CI / lint checks.
 
 ## Project Overview
 
-`shlo` is an elegant, modern Wayland desktop shell designed for Hyprland on NixOS, built with Slint and FemtoVG.
+`deskmat` is an elegant, modern Wayland desktop shell designed for Hyprland on NixOS, built with Slint and its software renderer.
 
-Workspace crates:
+Workspace members:
 
-- `apps/shlo`: Main desktop shell binary daemon
-- `crates/shlo-core`: Core configuration, domain models, shared events
-- `crates/shlo-platform`: Wayland layer-shell runtime, calloop event loop, Slint custom platform with FemtoVG renderer
-- `crates/shlo-services`: Hyprland IPC, system status, MPRIS, notification services
-- `crates/shlo-ui`: Slint UI components, themes, and binding adapters
+- `apps/desktop` (`deskmat`): Main desktop shell binary daemon
+- `apps/cli` (`deskmatctl`): Command-line client that controls the running shell over IPC
+- `apps/settings` (`deskmat-settings`): Standalone settings window
+- `crates/deskmat-core`: Core configuration, domain models, shared events
+- `crates/deskmat-ipc`: Local Unix socket IPC protocol, server, and client
+- `crates/deskmat-platform`: Wayland layer-shell runtime, calloop event loop, Slint custom platform with software renderer
+- `crates/deskmat-services`: Hyprland IPC, system status, MPRIS, notification services
+- `crates/deskmat-ui`: Slint UI components, themes, and binding adapters
 
 Read `CONTRIBUTING.md` for contribution workflows, commit conventions, and verification steps.
 
@@ -64,7 +67,7 @@ If a warning appears indicating the usage limit is close to being reached, stop 
 The repository uses Jujutsu (`jj`) in colocated mode with Git.
 
 - Favor a branchless workflow. Do not create named Git branches for regular agent tasks.
-- All commit messages must follow the convention in `CONTRIBUTING.md`: `type(scope): description` (e.g. `feat(shlo-platform): implement layer-shell surface lifecycle`, `feat(shlo-services): hyprland workspace listener`).
+- All commit messages must follow the convention in `CONTRIBUTING.md`: `type(scope): description` (e.g. `feat(deskmat-platform): implement layer-shell surface lifecycle`, `feat(deskmat-services): hyprland workspace listener`).
 - Use `jj describe -m "..."` to set commit messages, and `jj new` to advance to subsequent revisions.
 - Always pass `--no-pager` to `jj` subcommands (e.g. `jj status --no-pager`, `jj log --no-pager`) -- without it, output can hang waiting on a pager in non-interactive/agent sessions.
 - If `jj status`/`jj diff` shows changes you did not make, treat them as another person's in-progress work, not as drift to clean up. Always confirm with the user before reverting, restoring, or overwriting them.

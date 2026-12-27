@@ -1,8 +1,8 @@
 [book]
-title = "shlo docs"
+title = "deskmat docs"
 lang = "en"
 dest = "dist"
 
 [build]
-base = "/shlo"
+base = "/deskmat"
 kinds = ["*", "!config", "!index"]

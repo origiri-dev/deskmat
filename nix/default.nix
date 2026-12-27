@@ -11,8 +11,8 @@ flake-parts.lib.mkFlake { inherit inputs; } {
     { pkgs, craneLib, ... }:
     {
       packages = rec {
-        default = shlo;
-        shlo = pkgs.callPackage ./pkgs/shlo.nix { inherit craneLib; };
+        default = deskmat;
+        deskmat = pkgs.callPackage ./pkgs/deskmat.nix { inherit craneLib; };
       };
     };
 }

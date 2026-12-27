@@ -17,10 +17,10 @@ let
   src = ../..;
   commonArgs = {
     inherit src;
-    pname = "shlo";
+    pname = "deskmat";
     version = "0.1.0";
 
-    cargoExtraArgs = "-p shlo";
+    cargoExtraArgs = "-p deskmat";
 
     nativeBuildInputs = [
       pkg-config
@@ -46,7 +46,7 @@ craneLib.buildPackage (
 
     meta = {
       description = "Modern Wayland desktop shell for Hyprland built with Slint";
-      mainProgram = "shlo";
+      mainProgram = "deskmat";
       license = lib.licenses.unfree;
     };
   }
