@@ -1,6 +1,7 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import { PressableWash } from "@origiri/assembly/pressable_wash.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { BarSide } from "attached.slint";
 import { AudioIcons } from "display.slint";
 
 export struct WorkspaceItem {
@@ -42,6 +43,10 @@ export struct TrayIcon {
 // What the bar shows and does. Every window has its own.
 export global BarState {
     in property <float> ground-opacity: 1;
+    in property <BarSide> side;
+    // Between the bar and the edges of the screen beside it and at its ends.
+    in property <bool> has-edge-gap;
+    in property <bool> has-end-gap;
     in-out property <[WorkspaceItem]> workspaces;
     in-out property <[TaskItem]> tasks;
     in-out property <[TrayIcon]> tray;
@@ -71,6 +76,13 @@ export global BarState {
     in property <bool> launcher-open;
     in property <bool> notifications-open;
 
+    // Where the middle of what opens something is, along the bar.
+    in-out property <length> media-middle;
+    in-out property <length> sound-middle;
+    in-out property <length> brightness-middle;
+    in-out property <length> clock-middle;
+    in-out property <length> notifications-middle;
+
     callback workspace-clicked(selector: string);
     // `middle` is where the icon's middle is, along the bar.
     callback task-clicked(key: string);
@@ -92,12 +104,43 @@ export global BarState {
     callback settings-clicked();
 }
 
-// The ground of a group of things on the bar, with the wallpaper around it.
-component Island inherits Rectangle {
-    background: Tokens.surface.with-alpha(BarState.ground-opacity);
+// What belongs together on the bar: a pane on its ground, with the frame panes
+// have, which is the line of the bar as well.
+component Group inherits Rectangle {
+    // As opaque as ever, so that what is on it stays readable.
+    background: Tokens.surface;
     border-radius: Tokens.corner-radius-large;
-    border-width: Tokens.border-width;
-    border-color: Tokens.on(Ground.surface).border;
+
+    @children
+
+    // Over the buttons, which fill the card to its edge.
+    Rectangle {
+        border-radius: Tokens.corner-radius-large;
+        border-width: Tokens.border-width;
+        border-color: Tokens.on(Ground.background).border;
+    }
+}
+
+// The ground of the bar, in one piece: panels grow out of it anywhere. Where
+// it touches the edge of the screen it has neither a line nor corners.
+component BarGround inherits Rectangle {
+    property <length> hidden: Tokens.border-width + max(Tokens.corner-radius-large, 24px);
+    property <bool> is-beside: BarState.side == BarSide.left || BarState.side == BarSide.right;
+    property <length> before-edge: BarState.has-edge-gap ? 0px : root.hidden;
+    property <length> before-ends: BarState.has-end-gap ? 0px : root.hidden;
+
+    clip: true;
+
+    Rectangle {
+        x: !root.is-beside ? -root.before-ends : BarState.side == BarSide.left ? -root.before-edge : 0px;
+        y: root.is-beside ? -root.before-ends : BarState.side == BarSide.top ? -root.before-edge : 0px;
+        width: parent.width + (root.is-beside ? root.before-edge : root.before-ends * 2);
+        height: parent.height + (root.is-beside ? root.before-ends * 2 : root.before-edge);
+        background: Tokens.background.with-alpha(BarState.ground-opacity);
+        border-radius: BarState.has-edge-gap && BarState.has-end-gap ? Tokens.corner-radius-large : 0px;
+        border-width: Tokens.border-width;
+        border-color: Tokens.on(Ground.background).border;
+    }
 }
 
 component BarText inherits Text {
@@ -125,11 +168,11 @@ component BarIcon inherits Rectangle {
 }
 
 component BarButton inherits PressableWash {
-    out property <color> foreground: root.open ? Tokens.text-on-accent : Tokens.text-primary;
+    in-out property <color> foreground: Tokens.text-primary;
 
     ground: Ground.surface;
-    border-radius: Tokens.corner-radius;
-    background: root.open ? Tokens.accent
+    border-radius: Tokens.corner-radius-large;
+    background: root.open ? Tokens.on(Ground.surface).selected
         : self.highlighted ? Tokens.on(Ground.surface).hover
         : transparent;
 }
@@ -169,6 +212,11 @@ component WorkspaceButton inherits BarButton {
     out property <length> name-width: name.preferred-width;
 
     open: root.workspace.is-active;
+    // The one thing on the bar that says where the user is.
+    background: root.open ? Tokens.accent
+        : self.highlighted ? Tokens.on(Ground.surface).hover
+        : transparent;
+    foreground: root.open ? Tokens.text-on-accent : Tokens.text-primary;
     clicked => { BarState.workspace-clicked(root.workspace.selector); }
 
     name := BarText {
@@ -208,6 +256,8 @@ component TaskButton inherits Rectangle {
     in property <bool> vertical;
     // Of the button without a title, which is a square.
     in property <length> side;
+    property <int> lines: root.task.is-running ? clamp(root.task.windows, 1, 3) : 0;
+    property <length> line: root.lines > 1 ? 5px : root.task.is-current ? 16px : 6px;
     property <bool> has-title: !root.vertical && root.task.is-current && root.task.title != "";
 
     pure function middle() -> length {
@@ -217,7 +267,7 @@ component TaskButton inherits Rectangle {
     min-width: root.side;
     preferred-width: root.has-title ? root.side + title.preferred-width + Tokens.spacing-medium : root.side;
     max-width: self.preferred-width;
-    border-radius: Tokens.corner-radius;
+    border-radius: Tokens.corner-radius-large;
     background: root.task.is-current ? Tokens.on(Ground.surface).selected
         : touch.has-hover || root.task.is-open ? Tokens.on(Ground.surface).hover
         : transparent;
@@ -245,14 +295,15 @@ component TaskButton inherits Rectangle {
         overflow: elide;
     }
 
-    // A dot for each window here, on the bar's edge of the icon.
-    for dot in root.task.is-running ? clamp(root.task.windows, 1, 3) : 0: Rectangle {
-        property <length> along: root.side / 2 + (dot - (clamp(root.task.windows, 1, 3) - 1) / 2) * 5px - 1.5px;
+    // A short line for each window here, at the edge of the bar; a longer
+    // one for the only one if it is in use.
+    for line in root.lines: Rectangle {
+        property <length> along: root.side / 2 + (line - (root.lines - 1) / 2) * (root.line + 2px) - root.line / 2;
 
-        x: root.vertical ? 1px : self.along;
-        y: root.vertical ? self.along : root.side - 4px;
-        width: 3px;
-        height: 3px;
+        x: !root.vertical ? self.along : BarState.side == BarSide.right ? root.side + Tokens.spacing-small - 3px : -Tokens.spacing-small;
+        y: root.vertical ? self.along : root.side + Tokens.spacing-small - 3px;
+        width: root.vertical ? 3px : root.line;
+        height: root.vertical ? root.line : 3px;
         border-radius: 1.5px;
         background: root.task.windows > 0 ? Tokens.accent : Tokens.on(Ground.surface).text-disabled;
     }
@@ -286,9 +337,10 @@ component Labelled inherits Rectangle {
     GridLayout {
         padding-left: root.vertical ? 0px : Tokens.spacing-medium;
         padding-right: self.padding-left;
-        padding-top: root.vertical ? Tokens.spacing-medium : 0px;
+        // An icon alone takes as much as the square buttons.
+        padding-top: !root.vertical ? 0px : root.text == "" ? Tokens.spacing-medium : Tokens.spacing-small;
         padding-bottom: self.padding-top;
-        spacing: root.text == "" ? 0px : Tokens.spacing-small;
+        spacing: root.text == "" ? 0px : root.vertical ? 1px : Tokens.spacing-small;
 
         BarIcon {
             row: 0;
@@ -320,9 +372,7 @@ component Labelled inherits Rectangle {
 
 // Something the machine reports.
 component Reading inherits Labelled {
-    background: Tokens.surface-raised;
-    border-radius: Tokens.corner-radius;
-    icon-color: Tokens.accent;
+    icon-color: Tokens.on(Ground.surface).text-secondary;
 }
 
 component CpuReading inherits Reading {
@@ -337,12 +387,16 @@ component MemoryReading inherits Reading {
 
 component BatteryReading inherits Reading {
     icon: BarState.battery-charging ? TablerIcons.battery-charging : TablerIcons.battery-4;
-    icon-color: Tokens.success;
     text: BarState.battery;
 }
 
 component MediaButton inherits BarButton {
     in property <bool> vertical;
+    // Panels grow out of the bar here.
+    property <length> middle: root.vertical ? root.absolute-position.y + root.height / 2 : root.absolute-position.x + root.width / 2;
+
+    init => { BarState.media-middle = self.middle; }
+    changed middle => { BarState.media-middle = self.middle; }
 
     open: BarState.media-open;
     min-width: content.min-width;
@@ -354,7 +408,7 @@ component MediaButton inherits BarButton {
     content := Labelled {
         vertical: root.vertical;
         icon: BarState.media-playing ? TablerIcons.music : TablerIcons.player-pause;
-        icon-color: BarState.media-open ? root.foreground : Tokens.accent;
+        icon-color: Tokens.on(Ground.surface).text-secondary;
         // A vertical bar is too narrow for the title.
         text: root.vertical ? "" : BarState.media-title;
         text-color: root.foreground;
@@ -371,6 +425,13 @@ component LevelButton inherits TouchArea {
 
     callback pressed-button();
     callback stepped(up: bool);
+    callback middle-placed(middle: length);
+
+    // Panels grow out of the bar here.
+    property <length> middle: root.vertical ? root.absolute-position.y + root.height / 2 : root.absolute-position.x + root.width / 2;
+
+    init => { root.middle-placed(self.middle); }
+    changed middle => { root.middle-placed(self.middle); }
 
     min-width: content.min-width;
     min-height: content.min-height;
@@ -393,7 +454,7 @@ component LevelButton inherits TouchArea {
         content := Labelled {
             vertical: root.vertical;
             icon: root.icon;
-            icon-color: root.open ? button.foreground : Tokens.accent;
+            icon-color: Tokens.on(Ground.surface).text-secondary;
             text: root.percent + (root.vertical ? "" : "%");
             text-color: button.foreground;
         }
@@ -405,6 +466,7 @@ component SoundButton inherits LevelButton {
     icon: AudioIcons.output(BarState.volume-percent / 100, BarState.is-muted);
     percent: BarState.volume-percent;
     pressed-button => { BarState.sound-clicked(); }
+    middle-placed(middle) => { BarState.sound-middle = middle; }
     stepped(up) => { BarState.volume-stepped(up); }
 }
 
@@ -413,6 +475,7 @@ component BrightnessButton inherits LevelButton {
     icon: TablerIcons.sun;
     percent: BarState.brightness-percent;
     pressed-button => { BarState.brightness-clicked(); }
+    middle-placed(middle) => { BarState.brightness-middle = middle; }
     stepped(up) => { BarState.brightness-stepped(up); }
 }
 
@@ -425,7 +488,7 @@ component TrayButton inherits Rectangle {
         root.vertical ? root.absolute-position.y + root.height / 2 : root.absolute-position.x + root.width / 2
     }
 
-    border-radius: Tokens.corner-radius;
+    border-radius: Tokens.corner-radius-large;
     background: touch.has-hover || root.item.is-open ? Tokens.on(Ground.surface).hover : transparent;
     accessible-role: button;
     accessible-label: root.item.title;
@@ -462,6 +525,11 @@ component TrayButton inherits Rectangle {
 
 component ClockButton inherits BarButton {
     in property <bool> vertical;
+    // Panels grow out of the bar here.
+    property <length> middle: root.vertical ? root.absolute-position.y + root.height / 2 : root.absolute-position.x + root.width / 2;
+
+    init => { BarState.clock-middle = self.middle; }
+    changed middle => { BarState.clock-middle = self.middle; }
 
     open: BarState.calendar-open;
     min-width: content.min-width;
@@ -471,30 +539,35 @@ component ClockButton inherits BarButton {
     clicked => { BarState.clock-clicked(); }
 
     content := GridLayout {
-        Labelled {
+        padding-left: root.vertical ? 0px : Tokens.spacing-medium;
+        padding-right: self.padding-left;
+        padding-top: root.vertical ? Tokens.spacing-small : 0px;
+        padding-bottom: self.padding-top;
+        spacing: root.vertical ? Tokens.spacing-small : Tokens.spacing-medium;
+
+        BarText {
             row: 0;
             col: 0;
-            vertical: root.vertical;
-            icon: TablerIcons.calendar;
-            icon-color: root.open ? root.foreground : Tokens.accent;
             text: BarState.date;
-            text-color: root.foreground;
+            color: Tokens.on(Ground.surface).text-secondary;
         }
 
-        Labelled {
+        BarText {
             row: root.vertical ? 1 : 0;
             col: root.vertical ? 0 : 1;
-            vertical: root.vertical;
-            icon: TablerIcons.clock;
-            icon-color: root.open ? root.foreground : Tokens.accent;
             text: BarState.time;
-            text-color: root.foreground;
+            color: root.foreground;
         }
     }
 }
 
 component NotificationsButton inherits BarButton {
     in property <bool> vertical;
+    // Panels grow out of the bar here.
+    property <length> middle: root.vertical ? root.absolute-position.y + root.height / 2 : root.absolute-position.x + root.width / 2;
+
+    init => { BarState.notifications-middle = self.middle; }
+    changed middle => { BarState.notifications-middle = self.middle; }
 
     open: BarState.notifications-open;
     min-width: content.min-width;
@@ -513,15 +586,14 @@ component NotificationsButton inherits BarButton {
 }
 
 component HorizontalBar inherits HorizontalLayout {
-    spacing: Tokens.spacing-medium;
+    padding: Tokens.spacing-small;
+    // More than within a group, where nothing is between its members.
+    spacing: 6px;
 
-    Island {
+    Group {
         horizontal-stretch: 0;
 
         HorizontalLayout {
-            padding: Tokens.spacing-small;
-            spacing: Tokens.spacing-small;
-
             LauncherButton {
                 width: self.height;
             }
@@ -534,54 +606,75 @@ component HorizontalBar inherits HorizontalLayout {
         }
     }
 
-    tasks := Island {
+    tasks := Rectangle {
+        // How many fit; half of one is no use.
+        property <int> capacity: floor(self.width / self.height);
+
         horizontal-stretch: 1;
-        // What does not fit is cut, before it takes room from the others.
         min-width: 0px;
         preferred-width: 0px;
-        clip: true;
 
-        HorizontalLayout {
-            padding: Tokens.spacing-small;
-            spacing: Tokens.spacing-small;
+        if BarState.tasks.length > 0 && tasks.capacity > 0: Group {
+            x: 0px;
+            width: min(parent.width, buttons.preferred-width);
 
-            for task in BarState.tasks: TaskButton {
-                task: task;
-                side: tasks.height - Tokens.spacing-small * 2;
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
+            buttons := HorizontalLayout {
+                for task[index] in BarState.tasks: TaskButton {
+                    visible: index < tasks.capacity;
+                    task: task;
+                    side: tasks.height;
+                }
             }
         }
     }
 
-    Island {
+    if BarState.tray.length > 0: Group {
         horizontal-stretch: 0;
 
         HorizontalLayout {
-            padding: Tokens.spacing-small;
-            spacing: Tokens.spacing-small;
-
             for item in BarState.tray: TrayButton {
                 item: item;
                 width: self.height;
             }
+        }
+    }
 
+    if BarState.media-title != "" || BarState.has-sound || BarState.has-brightness: Group {
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
             if BarState.media-title != "": MediaButton { }
 
+            if BarState.has-sound: SoundButton { }
+
+            if BarState.has-brightness: BrightnessButton { }
+        }
+    }
+
+    if BarState.cpu != "" || BarState.memory != "" || BarState.battery != "": Group {
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
             if BarState.cpu != "": CpuReading { }
 
             if BarState.memory != "": MemoryReading { }
 
             if BarState.battery != "": BatteryReading { }
+        }
+    }
 
-            if BarState.has-sound: SoundButton { }
+    Group {
+        horizontal-stretch: 0;
 
-            if BarState.has-brightness: BrightnessButton { }
-
+        HorizontalLayout {
             ClockButton { }
+        }
+    }
 
+    Group {
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
             NotificationsButton { }
 
             SettingsButton {
@@ -597,15 +690,14 @@ component HorizontalBar inherits HorizontalLayout {
 
 // Without titles, for which it is too narrow.
 component VerticalBar inherits VerticalLayout {
-    spacing: Tokens.spacing-medium;
+    padding: Tokens.spacing-small;
+    // More than within a group, where nothing is between its members.
+    spacing: 6px;
 
-    Island {
+    Group {
         vertical-stretch: 0;
 
         VerticalLayout {
-            padding: Tokens.spacing-small;
-            spacing: Tokens.spacing-small;
-
             LauncherButton {
                 height: self.width;
             }
@@ -618,46 +710,66 @@ component VerticalBar inherits VerticalLayout {
         }
     }
 
-    tasks := Island {
+    tasks := Rectangle {
+        // How many fit; half of one is no use.
+        property <int> capacity: floor(self.height / self.width);
+
         vertical-stretch: 1;
         min-height: 0px;
         preferred-height: 0px;
-        clip: true;
 
-        VerticalLayout {
-            padding: Tokens.spacing-small;
-            spacing: Tokens.spacing-small;
+        if BarState.tasks.length > 0 && tasks.capacity > 0: Group {
+            y: 0px;
+            height: min(BarState.tasks.length, tasks.capacity) * parent.width;
 
-            for task in BarState.tasks: TaskButton {
-                task: task;
-                vertical: true;
-                side: tasks.width - Tokens.spacing-small * 2;
-                height: self.side;
-            }
+            VerticalLayout {
+                alignment: start;
 
-            Rectangle {
-                vertical-stretch: 1;
+                for task[index] in BarState.tasks: TaskButton {
+                    visible: index < tasks.capacity;
+                    task: task;
+                    vertical: true;
+                    side: tasks.width;
+                    height: self.side;
+                }
             }
         }
     }
 
-    Island {
+    if BarState.tray.length > 0: Group {
         vertical-stretch: 0;
 
         VerticalLayout {
-            padding: Tokens.spacing-small;
-            spacing: Tokens.spacing-small;
-
             for item in BarState.tray: TrayButton {
                 item: item;
                 vertical: true;
                 height: self.width;
             }
+        }
+    }
 
+    if BarState.media-title != "" || BarState.has-sound || BarState.has-brightness: Group {
+        vertical-stretch: 0;
+
+        VerticalLayout {
             if BarState.media-title != "": MediaButton {
                 vertical: true;
             }
 
+            if BarState.has-sound: SoundButton {
+                vertical: true;
+            }
+
+            if BarState.has-brightness: BrightnessButton {
+                vertical: true;
+            }
+        }
+    }
+
+    if BarState.cpu != "" || BarState.memory != "" || BarState.battery != "": Group {
+        vertical-stretch: 0;
+
+        VerticalLayout {
             if BarState.cpu != "": CpuReading {
                 vertical: true;
             }
@@ -669,19 +781,23 @@ component VerticalBar inherits VerticalLayout {
             if BarState.battery != "": BatteryReading {
                 vertical: true;
             }
+        }
+    }
 
-            if BarState.has-sound: SoundButton {
-                vertical: true;
-            }
+    Group {
+        vertical-stretch: 0;
 
-            if BarState.has-brightness: BrightnessButton {
-                vertical: true;
-            }
-
+        VerticalLayout {
             ClockButton {
                 vertical: true;
             }
+        }
+    }
 
+    Group {
+        vertical-stretch: 0;
+
+        VerticalLayout {
             NotificationsButton {
                 vertical: true;
             }
@@ -704,7 +820,9 @@ export component MainBar inherits Window {
     background: transparent;
 
     // It runs along the side of the screen.
-    in-out property <bool> vertical;
+    out property <bool> vertical: BarState.side == BarSide.left || BarState.side == BarSide.right;
+
+    BarGround { }
 
     if !root.vertical: HorizontalBar { }
 

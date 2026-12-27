@@ -1,8 +1,7 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { MenuPanel } from "@origiri/assembly/menu_panel.slint";
 import { MenuItemKind, MenuLead, MenuLeadRoom, MenuLook, MenuRow } from "@origiri/paint/menu_lead.slint";
-import { Separator } from "@origiri/paint/separator.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { AttachedPanel } from "attached.slint";
 
 export { MenuItemKind }
 
@@ -21,24 +20,17 @@ export struct MenuItem {
     expanded: bool,
 }
 
-// A menu opened from the bar. It is a window of its own, so submenus
-// open in place, below their entry.
-export component MenuWindow inherits Window {
-    title: "deskmat-menu";
-    no-frame: true;
-    background: transparent;
-
+// The entries of a menu, with the keyboard. Submenus open in place, below
+// their entry.
+export component MenuList inherits FocusScope {
+    in property <Ground> ground;
     in property <[MenuItem]> items;
     out property <length> content-width: layout.preferred-width;
     out property <length> content-height: layout.preferred-height;
 
-    callback content-resized();
     callback chosen(id: int);
     callback submenu-toggled(id: int);
     callback close-requested();
-
-    changed content-width => { root.content-resized(); }
-    changed content-height => { root.content-resized(); }
 
     private property <int> cursor: -1;
 
@@ -46,7 +38,7 @@ export component MenuWindow inherits Window {
     public function start() {
         root.cursor = -1;
         list.content-y = 0px;
-        keys.focus();
+        root.focus();
     }
 
     function has(index: int) -> bool {
@@ -79,149 +71,176 @@ export component MenuWindow inherits Window {
         }
     }
 
-    keys := FocusScope {
-        key-pressed(event) => {
-            if (event.text == Key.Escape) {
-                root.close-requested();
-            } else if (event.text == Key.DownArrow || event.text == Key.Tab) {
-                root.step(1);
-            } else if (event.text == Key.UpArrow || event.text == Key.Backtab) {
-                root.step(-1);
-            } else if (event.text == Key.RightArrow) {
-                root.expand(true);
-            } else if (event.text == Key.LeftArrow) {
-                root.expand(false);
-            } else if (event.text == Key.Return || event.text == Key.Space) {
-                root.choose(root.cursor);
-            } else {
-                return reject;
-            }
-            accept
+    key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            root.close-requested();
+        } else if (event.text == Key.DownArrow || event.text == Key.Tab) {
+            root.step(1);
+        } else if (event.text == Key.UpArrow || event.text == Key.Backtab) {
+            root.step(-1);
+        } else if (event.text == Key.RightArrow) {
+            root.expand(true);
+        } else if (event.text == Key.LeftArrow) {
+            root.expand(false);
+        } else if (event.text == Key.Return || event.text == Key.Space) {
+            root.choose(root.cursor);
+        } else {
+            return reject;
         }
+        accept
+    }
 
-        MenuPanel {
-            leads := VerticalLayout {
-                visible: false;
+    // A press that hits nothing to choose ends here.
+    TouchArea { }
 
-                for item in root.items: MenuLeadRoom {
-                    kind: item.kind;
-                    has-icon: item.has-icon;
+    leads := VerticalLayout {
+        visible: false;
+
+        for item in root.items: MenuLeadRoom {
+            kind: item.kind;
+            has-icon: item.has-icon;
+        }
+    }
+
+    list := Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: layout.preferred-height;
+
+        layout := VerticalLayout {
+            padding: Tokens.spacing-small;
+
+            for item[index] in root.items: Rectangle {
+                property <length> indent: Tokens.spacing-medium + item.depth * Tokens.spacing-large;
+                property <bool> has-cursor: index == root.cursor;
+
+                height: item.kind == MenuItemKind.separator ? 9px : 28px;
+                // What is under a condition below does not count: this does.
+                preferred-width: item.kind == MenuItemKind.separator ? 0px : needed.preferred-width;
+
+                changed has-cursor => {
+                    if (self.has-cursor) {
+                        list.content-y = clamp(
+                            list.content-y,
+                            list.height - self.y - self.height - Tokens.spacing-small,
+                            Tokens.spacing-small - self.y);
+                    }
                 }
-            }
 
-            list := Flickable {
-                width: 100%;
-                height: 100%;
-                content-height: layout.preferred-height;
+                needed := HorizontalLayout {
+                    visible: false;
+                    padding-left: indent + leads.preferred-width;
+                    padding-right: Tokens.spacing-medium + (item.kind == MenuItemKind.submenu ? Tokens.spacing-medium + Tokens.mark-size : 0px);
 
-                layout := VerticalLayout {
-                    padding: Tokens.spacing-small;
+                    Text {
+                        text: item.label;
+                        font-size: Tokens.font-size-normal;
+                    }
+                }
 
-                    for item[index] in root.items: Rectangle {
-                        property <length> indent: Tokens.spacing-medium + item.depth * Tokens.spacing-large;
-                        property <bool> has-cursor: index == root.cursor;
+                if item.kind == MenuItemKind.separator: Rectangle {
+                    // Also without borders: it tells the groups apart.
+                    height: max(1px, Tokens.border-width);
+                    background: Tokens.on(root.ground).divider;
+                    y: round((parent.height - self.height) / 2 / 1px) * 1px;
+                }
 
-                        height: item.kind == MenuItemKind.separator ? 9px : 28px;
-                        // What is under a condition below does not count: this does.
-                        preferred-width: item.kind == MenuItemKind.separator ? 0px : needed.preferred-width;
+                if item.kind != MenuItemKind.separator: row := MenuRow {
+                    ground: root.ground;
+                    // An icon with colors of its own stays as it is.
+                    property <bool> has-picture: item.has-icon && !item.is-symbolic && item.kind != MenuItemKind.toggle;
 
-                        changed has-cursor => {
-                            if (self.has-cursor) {
-                                list.content-y = clamp(
-                                    list.content-y,
-                                    list.height - self.y - self.height - Tokens.spacing-small,
-                                    Tokens.spacing-small - self.y);
-                            }
+                    filled: MenuLook.fills(item.kind, item.checked, item.has-icon);
+                    highlighted: item.enabled && (touch.has-hover || has-cursor);
+                    accessible-role: list-item;
+                    accessible-label: item.label;
+                    accessible-enabled: item.enabled;
+                    accessible-checkable: item.kind == MenuItemKind.toggle || item.kind == MenuItemKind.radio;
+                    accessible-checked: item.checked;
+                    accessible-expandable: item.kind == MenuItemKind.submenu;
+                    accessible-expanded: item.expanded;
+                    accessible-action-default => { root.choose(index); }
+
+                    if row.has-picture: Image {
+                        x: indent + 1px;
+                        y: round((parent.height - self.height) / 2 / 1px) * 1px;
+                        width: 16px;
+                        height: 16px;
+                        source: item.icon;
+                        image-fit: contain;
+                        opacity: item.enabled ? 1 : 0.5;
+                    }
+
+                    if !row.has-picture: MenuLead {
+                        ground: root.ground;
+                        x: indent;
+                        y: round((parent.height - self.height) / 2 / 1px) * 1px;
+                        kind: item.kind;
+                        checked: item.checked;
+                        icon: item.icon;
+                        has-icon: item.has-icon;
+                        enabled: item.enabled;
+                        hovered: row.highlighted;
+                    }
+
+                    HorizontalLayout {
+                        padding-left: indent + leads.preferred-width;
+                        padding-right: Tokens.spacing-medium;
+                        spacing: Tokens.spacing-medium;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: item.label;
+                            color: MenuLook.ink(root.ground, row.filled, item.enabled);
+                            font-size: Tokens.font-size-normal;
+                            vertical-alignment: center;
+                            overflow: elide;
                         }
 
-                        needed := HorizontalLayout {
-                            visible: false;
-                            padding-left: indent + leads.preferred-width;
-                            padding-right: Tokens.spacing-medium + (item.kind == MenuItemKind.submenu ? Tokens.spacing-medium + Tokens.mark-size : 0px);
+                        if item.kind == MenuItemKind.submenu: VerticalLayout {
+                            horizontal-stretch: 0;
+                            alignment: center;
 
-                            Text {
-                                text: item.label;
-                                font-size: Tokens.font-size-normal;
+                            Icon {
+                                width: Tokens.mark-size;
+                                height: Tokens.mark-size;
+                                source: item.expanded ? TablerIcons.chevron-down : TablerIcons.chevron-right;
+                                colorize: Tokens.on(root.ground).text-secondary;
                             }
                         }
+                    }
 
-                        if item.kind == MenuItemKind.separator: Separator {
-                            ground: Ground.overlay;
-                            y: round((parent.height - self.height) / 2 / 1px) * 1px;
-                        }
-
-                        if item.kind != MenuItemKind.separator: row := MenuRow {
-                            // An icon with colors of its own stays as it is.
-                            property <bool> has-picture: item.has-icon && !item.is-symbolic && item.kind != MenuItemKind.toggle;
-
-                            filled: MenuLook.fills(item.kind, item.checked, item.has-icon);
-                            highlighted: item.enabled && (touch.has-hover || has-cursor);
-                            accessible-role: list-item;
-                            accessible-label: item.label;
-                            accessible-enabled: item.enabled;
-                            accessible-checkable: item.kind == MenuItemKind.toggle || item.kind == MenuItemKind.radio;
-                            accessible-checked: item.checked;
-                            accessible-expandable: item.kind == MenuItemKind.submenu;
-                            accessible-expanded: item.expanded;
-                            accessible-action-default => { root.choose(index); }
-
-                            if row.has-picture: Image {
-                                x: indent + 1px;
-                                y: round((parent.height - self.height) / 2 / 1px) * 1px;
-                                width: 16px;
-                                height: 16px;
-                                source: item.icon;
-                                image-fit: contain;
-                                opacity: item.enabled ? 1 : 0.5;
-                            }
-
-                            if !row.has-picture: MenuLead {
-                                x: indent;
-                                y: round((parent.height - self.height) / 2 / 1px) * 1px;
-                                kind: item.kind;
-                                checked: item.checked;
-                                icon: item.icon;
-                                has-icon: item.has-icon;
-                                enabled: item.enabled;
-                                hovered: row.highlighted;
-                            }
-
-                            HorizontalLayout {
-                                padding-left: indent + leads.preferred-width;
-                                padding-right: Tokens.spacing-medium;
-                                spacing: Tokens.spacing-medium;
-
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: item.label;
-                                    color: MenuLook.ink(row.filled, item.enabled);
-                                    font-size: Tokens.font-size-normal;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-
-                                if item.kind == MenuItemKind.submenu: VerticalLayout {
-                                    horizontal-stretch: 0;
-                                    alignment: center;
-
-                                    Icon {
-                                        width: Tokens.mark-size;
-                                        height: Tokens.mark-size;
-                                        source: item.expanded ? TablerIcons.chevron-down : TablerIcons.chevron-right;
-                                        colorize: Tokens.on(Ground.overlay).text-secondary;
-                                    }
-                                }
-                            }
-
-                            touch := TouchArea {
-                                enabled: item.enabled;
-                                mouse-cursor: item.enabled ? MouseCursor.pointer : MouseCursor.default;
-                                clicked => { root.choose(index); }
-                            }
-                        }
+                    touch := TouchArea {
+                        enabled: item.enabled;
+                        mouse-cursor: item.enabled ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => { root.choose(index); }
                     }
                 }
             }
         }
+    }
+}
+
+// A menu opened from the bar.
+export component MenuWindow inherits AttachedPanel {
+    title: "deskmat-menu";
+    // Only its own properties are there for the shell.
+    out property <length> content-width: clamp(list.content-width, 180px, 480px);
+    out property <length> content-height: min(list.content-height, 640px);
+    body-width: self.content-width;
+    body-height: self.content-height;
+
+    in property <[MenuItem]> items <=> list.items;
+
+    callback chosen <=> list.chosen;
+    callback submenu-toggled <=> list.submenu-toggled;
+    callback close-requested <=> list.close-requested;
+
+    public function start() {
+        list.start();
+    }
+
+    list := MenuList {
+        ground: Ground.background;
     }
 }

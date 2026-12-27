@@ -15,6 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::audio::Volume;
 use crate::media::NowPlaying;
+use crate::panel::{Place, side};
 use crate::taskbar::Tasks;
 use deskmat_core::clock::Moment;
 
@@ -77,6 +78,18 @@ pub fn opened(surface: &Surface) -> Opened {
     }
 }
 
+/// What a panel grows out of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Button {
+    Sound,
+    Brightness,
+    Clock,
+    Media,
+    Notifications,
+    /// One of many, with its middle there along the bar.
+    At(f32),
+}
+
 struct Bar {
     window: MainBar,
     surface: Surface,
@@ -102,7 +115,7 @@ impl Bars {
 
     /// Have a bar on each of `outputs` and nowhere else. `prepare` gets each
     /// new one.
-    pub fn place(&self, outputs: &[String], prepare: impl Fn(&MainBar, &str)) -> Result<()> {
+    pub fn put_on(&self, outputs: &[String], prepare: impl Fn(&MainBar, &str)) -> Result<()> {
         let mut bars = self.bars.borrow_mut();
         let gone: Vec<Bar> = bars
             .extract_if(.., |output, _| !outputs.contains(output))
@@ -136,9 +149,35 @@ impl Bars {
         }
     }
 
-    /// The gap at either end of the bars.
-    pub fn end_gap(&self) -> i32 {
-        self.config.borrow().end_gap
+    /// Where `button` is on the bar of `output`, or of the output in use.
+    pub fn place(&self, output: Option<&str>, button: Button) -> Option<Place> {
+        let bars = self.bars.borrow();
+        let shown = self.shown.borrow();
+        let in_use = shown
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.is_in_use)
+            .map(|workspace| workspace.monitor.as_str());
+        let (output, bar) = output
+            .or(in_use)
+            .and_then(|output| bars.get_key_value(output))
+            .or_else(|| bars.first_key_value())?;
+        let state = bar.window.global::<BarState>();
+        let middle = match button {
+            Button::Sound => state.get_sound_middle(),
+            Button::Brightness => state.get_brightness_middle(),
+            Button::Clock => state.get_clock_middle(),
+            Button::Media => state.get_media_middle(),
+            Button::Notifications => state.get_notifications_middle(),
+            Button::At(middle) => middle,
+        };
+        let window = bar.window.window();
+        let size = window.size().to_logical(window.scale_factor());
+        Some(Place {
+            output: output.clone(),
+            length: size.width.max(size.height),
+            middle,
+        })
     }
 
     /// Change what the bars show.
@@ -156,9 +195,11 @@ impl Bars {
 }
 
 fn show_config(bar: &MainBar, config: &BarConfig) {
-    bar.set_vertical(config.position.is_vertical());
-    bar.global::<BarState>()
-        .set_ground_opacity(config.opacity.clamp(0.0, 1.0));
+    let state = bar.global::<BarState>();
+    state.set_side(side(config.position));
+    state.set_has_edge_gap(config.edge_gap > 0);
+    state.set_has_end_gap(config.end_gap > 0);
+    state.set_ground_opacity(config.opacity.clamp(0.0, 1.0));
 }
 
 fn show_all(bar: &MainBar, output: &str, shown: &Shown) {

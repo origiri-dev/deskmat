@@ -1,7 +1,8 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import { Overlay } from "@origiri/paint/overlay.slint";
-import { MenuItemKind, PopupMenu, SearchField } from "@origiri/widgets.slint";
+import { PopoverWindow, SearchField } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { MenuItem, MenuItemKind, MenuList } from "menu.slint";
 
 export struct AppItem {
     id: string,
@@ -123,7 +124,8 @@ export component LauncherWindow inherits Window {
     private property <bool> is-grid: field.text == "";
     private property <int> columns: root.is-grid ? max(1, floor(list.width / 104px)) : 1;
     private property <length> cell-width: list.width / root.columns;
-    private property <length> cell-height: root.is-grid ? 88px : 48px;
+    // Rows fill the height: none is cut.
+    private property <length> cell-height: root.is-grid ? list.height / max(1, round(list.height / 88px)) : 48px;
     // The one the menu is about.
     private property <AppItem> menu-app;
     private property <length> menu-x;
@@ -258,28 +260,38 @@ export component LauncherWindow inherits Window {
         }
     }
 
-    menu := PopupMenu {
-        at-x: root.menu-x;
-        at-y: root.menu-y;
-        room: {
-            left: Tokens.spacing-small,
-            top: Tokens.spacing-small,
-            right: root.width - Tokens.spacing-small,
-            bottom: root.height - Tokens.spacing-small,
-        };
-        items: [
-            { kind: MenuItemKind.action, label: "Open", enabled: true },
-            {
-                kind: MenuItemKind.action,
-                label: root.menu-app.is-pinned ? "Unpin from the launcher" : "Pin to the launcher",
-                enabled: true,
-            },
-        ];
-        triggered(index) => {
-            if (index == 0) {
-                root.launch-requested(root.menu-app.id);
-            } else {
-                root.pin-toggled(root.menu-app.id);
+    menu := PopoverWindow {
+        // It stays in the window.
+        x: min(root.menu-x, root.width - self.width - Tokens.spacing-small);
+        y: min(root.menu-y, root.height - self.height - Tokens.spacing-small);
+        width: max(180px, entries.content-width);
+        height: entries.content-height;
+
+        Overlay {
+            // Framed even without borders: what is under it has the same ground.
+            border-width: max(1px, Tokens.border-width);
+
+            entries := MenuList {
+                ground: Ground.overlay;
+                items: [
+                    { id: 0, kind: MenuItemKind.action, label: "Open", enabled: true },
+                    {
+                        id: 1,
+                        kind: MenuItemKind.action,
+                        label: root.menu-app.is-pinned ? "Unpin from the launcher" : "Pin to the launcher",
+                        enabled: true,
+                    },
+                ];
+                init => { self.start(); }
+                chosen(id) => {
+                    menu.close();
+                    if (id == 0) {
+                        root.launch-requested(root.menu-app.id);
+                    } else {
+                        root.pin-toggled(root.menu-app.id);
+                    }
+                }
+                close-requested => { menu.close(); }
             }
         }
     }

@@ -11,4 +11,6 @@ pub struct Workspace {
     pub windows_count: u32,
     /// Its output shows it.
     pub is_shown: bool,
+    /// Its output shows it, and is the one the user is on.
+    pub is_in_use: bool,
 }

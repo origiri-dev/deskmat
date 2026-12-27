@@ -5,16 +5,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use deskmat_core::config::BarPosition;
 use deskmat_core::models::BrightnessCommand;
-use deskmat_platform::{Surface, Windows};
+use deskmat_platform::Windows;
 use deskmat_ui::{BrightnessPanel, LevelKind};
-use slint::ComponentHandle;
 use tokio::sync::mpsc;
 
-use crate::bars::{Opened, opened};
 use crate::display::{Display, stepped};
-use crate::panel;
+use crate::panel::{Panel, Place};
 
 /// How much a key or a notch of the wheel changes it.
 const STEP: f32 = 0.05;
@@ -24,8 +21,7 @@ const LEAST: f32 = 0.01;
 const LAG: Duration = Duration::from_secs(1);
 
 pub struct Brightness {
-    pub panel: BrightnessPanel,
-    surface: Surface,
+    pub panel: Panel<BrightnessPanel>,
     level: Cell<Option<f32>>,
     changed: Cell<Option<Instant>>,
     commands: mpsc::UnboundedSender<BrightnessCommand>,
@@ -38,21 +34,14 @@ impl Brightness {
         commands: mpsc::UnboundedSender<BrightnessCommand>,
         display: Rc<Display>,
     ) -> Result<Self> {
-        let mut spec = panel::spec("deskmat-brightness-panel", 320);
-        spec.size.1 = 56;
-        let (panel, surface) = windows.create(spec, BrightnessPanel::new)?;
+        let panel = Panel::new(windows, "deskmat-brightness-panel", BrightnessPanel::new)?;
         Ok(Self {
             panel,
-            surface,
             level: Cell::default(),
             changed: Cell::default(),
             commands,
             display,
         })
-    }
-
-    pub fn configure(&self, bar: BarPosition) {
-        self.surface.update(|spec| spec.anchor = panel::anchor(bar));
     }
 
     /// What the bar shows; `None` without a monitor that lets it be set.
@@ -61,31 +50,24 @@ impl Brightness {
         Some((level * 100.0).round() as u32)
     }
 
-    pub fn opened(&self) -> Opened {
-        opened(&self.surface)
-    }
-
     pub fn is_open(&self) -> bool {
-        self.surface.is_shown()
+        self.panel.is_open()
     }
 
     /// Open the panel, if there is anything to set.
-    pub fn open(&self, output: Option<&str>) -> Result<()> {
+    pub fn open(&self, place: Place) -> Result<()> {
         if self.level.get().is_none() {
             return Ok(());
         }
         self.send(BrightnessCommand::Read);
-        self.surface
-            .update(|spec| spec.output = output.map(String::from));
         self.display.hide()?;
-        self.panel.show()?;
-        self.panel.invoke_take_focus();
+        self.panel.open(place)?;
+        self.panel.window.invoke_take_focus();
         Ok(())
     }
 
     pub fn close(&self) -> Result<()> {
-        self.panel.hide()?;
-        Ok(())
+        self.panel.close()
     }
 
     /// The monitors reported `level`.
@@ -132,7 +114,7 @@ impl Brightness {
     fn show(&self, level: Option<f32>) {
         self.level.set(level);
         if let Some(level) = level {
-            self.panel.set_level(level);
+            self.panel.window.set_level(level);
         }
     }
 

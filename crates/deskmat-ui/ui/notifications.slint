@@ -1,7 +1,7 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { Overlay } from "@origiri/paint/overlay.slint";
 import { ActionButton, ActionIconButton } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { AttachedPanel } from "attached.slint";
 
 export struct NotificationActionItem {
     key: string,
@@ -20,17 +20,21 @@ export struct NotificationItem {
     actions: [NotificationActionItem],
 }
 
-component NotificationCard inherits Overlay {
+component NotificationCard inherits Rectangle {
     in property <NotificationItem> item;
     in property <length> max-body-height;
+    // It floats over the windows, or is a card on the ground.
+    in property <bool> floats;
+    property <Ground> ground: root.floats ? Ground.overlay : Ground.surface;
 
     callback pressed();
     callback dismissed();
     callback action-invoked(key: string);
 
+    background: root.floats ? Tokens.overlay : Tokens.layer;
     border-radius: Tokens.corner-radius-large;
     border-width: root.item.is-critical ? max(1px, Tokens.border-width) : Tokens.border-width;
-    border-color: root.item.is-critical ? Tokens.destructive : Tokens.on(Ground.overlay).border;
+    border-color: root.item.is-critical ? Tokens.destructive : Tokens.on(root.ground).border;
 
     // Below the content, which takes the presses on its buttons.
     TouchArea {
@@ -72,7 +76,7 @@ component NotificationCard inherits Overlay {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     text: root.item.app-name;
-                    color: Tokens.on(Ground.overlay).text-secondary;
+                    color: Tokens.on(root.ground).text-secondary;
                     font-size: Tokens.font-size-small;
                     vertical-alignment: center;
                     overflow: elide;
@@ -80,7 +84,7 @@ component NotificationCard inherits Overlay {
 
                 Text {
                     text: root.item.time;
-                    color: Tokens.on(Ground.overlay).text-secondary;
+                    color: Tokens.on(root.ground).text-secondary;
                     font-size: Tokens.font-size-small;
                     vertical-alignment: center;
                 }
@@ -88,7 +92,7 @@ component NotificationCard inherits Overlay {
                 ActionIconButton {
                     size: Tokens.target-min;
                     icon-size: 14px;
-                    ground: Ground.overlay;
+                    ground: root.ground;
                     icon: TablerIcons.x;
                     clicked => { root.dismissed(); }
                 }
@@ -117,7 +121,7 @@ component NotificationCard inherits Overlay {
                 alignment: end;
 
                 for action in root.item.actions: ActionButton {
-                    ground: Ground.overlay;
+                    ground: root.ground;
                     text: action.label;
                     clicked => { root.action-invoked(action.key); }
                 }
@@ -150,6 +154,7 @@ export component NotificationPopups inherits Window {
             spacing: Tokens.spacing-medium;
 
             for item in root.items: NotificationCard {
+                floats: true;
                 item: item;
                 max-body-height: 96px;
                 pressed => { root.pressed(item.id); }
@@ -161,22 +166,22 @@ export component NotificationPopups inherits Window {
 }
 
 // Every notification that has not been dealt with, newest first.
-export component NotificationPanel inherits Window {
+export component NotificationPanel inherits AttachedPanel {
     title: "deskmat-notification-panel";
-    no-frame: true;
-    background: transparent;
+    in property <length> panel-width;
+    // Only its own properties are there for the shell.
+    out property <length> content-width: root.panel-width;
+    out property <length> content-height: min(frame.preferred-height, 640px);
+    body-width: self.content-width;
+    body-height: self.content-height;
 
     in property <[NotificationItem]> items;
-    out property <length> content-height: frame.preferred-height;
 
-    callback content-resized();
     callback pressed(id: int);
     callback dismissed(id: int);
     callback action-invoked(id: int, key: string);
     callback clear-requested();
     callback close-requested();
-
-    changed content-height => { root.content-resized(); }
 
     public function take-focus() {
         keys.focus();
@@ -189,10 +194,6 @@ export component NotificationPanel inherits Window {
                 return accept;
             }
             reject
-        }
-
-        Overlay {
-            border-radius: Tokens.corner-radius-large;
         }
 
         frame := VerticalLayout {
@@ -214,7 +215,7 @@ export component NotificationPanel inherits Window {
                 }
 
                 ActionButton {
-                    ground: Ground.overlay;
+                    ground: Ground.background;
                     text: "Clear all";
                     enabled: root.items.length > 0;
                     clicked => { root.clear-requested(); }
@@ -224,7 +225,7 @@ export component NotificationPanel inherits Window {
             if root.items.length == 0: Text {
                 height: 72px;
                 text: "No notifications";
-                color: Tokens.on(Ground.overlay).text-secondary;
+                color: Tokens.on(Ground.background).text-secondary;
                 font-size: Tokens.font-size-normal;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -242,9 +243,6 @@ export component NotificationPanel inherits Window {
                     spacing: Tokens.spacing-medium;
 
                     for item in root.items: NotificationCard {
-                        // Framed even without borders: the panel under it
-                        // has the same ground.
-                        border-width: max(1px, Tokens.border-width);
                         item: item;
                         max-body-height: 240px;
                         pressed => { root.pressed(item.id); }

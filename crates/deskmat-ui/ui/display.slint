@@ -18,12 +18,13 @@ export global AudioIcons {
 }
 
 export component Percent inherits Text {
+    in property <Ground> ground;
     in property <float> level;
 
     // As wide as the widest it shows, so that nothing moves.
     width: 44px;
     text: round(root.level * 100) + "%";
-    color: Tokens.on(Ground.overlay).text-secondary;
+    color: Tokens.on(root.ground).text-secondary;
     font-size: Tokens.font-size-small;
     horizontal-alignment: right;
     vertical-alignment: center;
@@ -80,6 +81,7 @@ export component LevelDisplay inherits Window {
             }
 
             Percent {
+                ground: Ground.overlay;
                 level: root.level;
             }
         }

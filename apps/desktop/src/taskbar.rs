@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use anyhow::Result;
-use deskmat_core::config::{BarPosition, TaskbarConfig};
+use deskmat_core::config::{BarConfig, TaskbarConfig};
 use deskmat_core::models::AppWindow;
 use deskmat_platform::Windows;
 use deskmat_ui::{MenuItem, MenuItemKind, TaskItem};
@@ -107,8 +107,8 @@ impl Taskbar {
         })
     }
 
-    pub fn configure(&self, config: &TaskbarConfig, bar: BarPosition) {
-        self.menu.configure(bar);
+    pub fn configure(&self, config: &TaskbarConfig, bar: &BarConfig) {
+        self.menu.0.configure(bar);
         self.pinned.replace(config.pinned.clone());
         self.update();
     }

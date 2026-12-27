@@ -43,7 +43,7 @@ pub struct BarConfig {
     pub window_gap: i32,
     /// Keep other windows off the bar.
     pub exclusive_zone: bool,
-    /// Opacity of the bar's ground, from 0 to 1.
+    /// Opacity of the bar's ground, from 0 to 1. The groups on it stay opaque.
     pub opacity: f32,
 }
 

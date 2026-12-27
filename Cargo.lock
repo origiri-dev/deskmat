@@ -3786,12 +3786,12 @@ dependencies = [
 [[package]]
 name = "origiri"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/origiri-frameworks.git#988ddf383e3137180e414e8b33a1d11d3242fc54"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#dce7d3f415dc2a83d2c2faaf8be64af5cd824c2f"
 
 [[package]]
 name = "origiri-appearance"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/origiri-frameworks.git#988ddf383e3137180e414e8b33a1d11d3242fc54"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#dce7d3f415dc2a83d2c2faaf8be64af5cd824c2f"
 dependencies = [
  "origiri",
  "origiri-theme",
@@ -3801,7 +3801,7 @@ dependencies = [
 [[package]]
 name = "origiri-build"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/origiri-frameworks.git#988ddf383e3137180e414e8b33a1d11d3242fc54"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#dce7d3f415dc2a83d2c2faaf8be64af5cd824c2f"
 dependencies = [
  "origiri",
  "origiri-icons",
@@ -3811,7 +3811,7 @@ dependencies = [
 [[package]]
 name = "origiri-icons"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/origiri-frameworks.git#988ddf383e3137180e414e8b33a1d11d3242fc54"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#dce7d3f415dc2a83d2c2faaf8be64af5cd824c2f"
 dependencies = [
  "flate2",
 ]
@@ -3819,7 +3819,7 @@ dependencies = [
 [[package]]
 name = "origiri-settings"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/origiri-frameworks.git#988ddf383e3137180e414e8b33a1d11d3242fc54"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#dce7d3f415dc2a83d2c2faaf8be64af5cd824c2f"
 dependencies = [
  "origiri-theme",
  "serde",
@@ -3828,7 +3828,7 @@ dependencies = [
 [[package]]
 name = "origiri-theme"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/origiri-frameworks.git#988ddf383e3137180e414e8b33a1d11d3242fc54"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#dce7d3f415dc2a83d2c2faaf8be64af5cd824c2f"
 dependencies = [
  "block2 0.6.2",
  "dark-light",

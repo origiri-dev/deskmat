@@ -38,6 +38,8 @@ struct RawMonitor {
     /// The special workspace over the other one, if any.
     #[serde(default, rename = "specialWorkspace")]
     over: RawName,
+    #[serde(default)]
+    focused: bool,
 }
 
 impl RawMonitor {
@@ -236,13 +238,17 @@ fn read_windows(windows: Vec<RawWindow>, monitors: &[RawMonitor]) -> Vec<AppWind
 }
 
 fn read_workspaces(workspaces: Vec<RawWorkspace>, monitors: &[RawMonitor]) -> Vec<Workspace> {
+    let shows = |raw: &RawWorkspace| {
+        monitors
+            .iter()
+            .find(|monitor| monitor.name == raw.monitor && monitor.shown.name == raw.name)
+    };
     let mut workspaces: Vec<Workspace> = workspaces
         .into_iter()
         .filter(|raw| !raw.name.starts_with("special"))
         .map(|raw| Workspace {
-            is_shown: monitors
-                .iter()
-                .any(|monitor| monitor.name == raw.monitor && monitor.shown.name == raw.name),
+            is_shown: shows(&raw).is_some(),
+            is_in_use: shows(&raw).is_some_and(|monitor| monitor.focused),
             // Older versions make up negative ids for those with a name only.
             id: raw.id.filter(|id| *id > 0),
             name: raw.name,
@@ -313,14 +319,22 @@ mod tests {
         let read = read_workspaces(read(workspaces, "workspaces").unwrap(), &monitors);
         let seen: Vec<_> = read
             .iter()
-            .map(|w| (w.id, w.name.as_str(), w.monitor.as_str(), w.is_shown))
+            .map(|w| {
+                (
+                    w.id,
+                    w.name.as_str(),
+                    w.monitor.as_str(),
+                    w.is_shown,
+                    w.is_in_use,
+                )
+            })
             .collect();
         assert_eq!(
             seen,
             [
-                (Some(1), "1", "A", true),
-                (Some(21), "21", "B", true),
-                (None, "mail", "A", false),
+                (Some(1), "1", "A", true, true),
+                (Some(21), "21", "B", true, false),
+                (None, "mail", "A", false, false),
             ]
         );
     }

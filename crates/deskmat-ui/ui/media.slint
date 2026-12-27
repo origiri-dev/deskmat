@@ -1,7 +1,7 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { Overlay } from "@origiri/paint/overlay.slint";
 import { ActionIconButton, Slider } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { AttachedPanel } from "attached.slint";
 
 export struct PlayerItem {
     name: string,
@@ -24,7 +24,7 @@ export struct PlayerItem {
 }
 
 component Quiet inherits Text {
-    color: Tokens.on(Ground.overlay).text-secondary;
+    color: Tokens.on(Ground.background).text-secondary;
     font-size: Tokens.font-size-small;
     vertical-alignment: center;
     overflow: elide;
@@ -50,7 +50,7 @@ component PlayerCard inherits Rectangle {
                 height: 72px;
                 horizontal-stretch: 0;
                 border-radius: Tokens.corner-radius;
-                background: root.player.has-picture ? transparent : Tokens.on(Ground.overlay).entry;
+                background: root.player.has-picture ? transparent : Tokens.on(Ground.background).entry;
                 clip: true;
 
                 if root.player.has-picture: Image {
@@ -105,7 +105,7 @@ component PlayerCard inherits Rectangle {
 
             if root.player.can-seek: Slider {
                 horizontal-stretch: 1;
-                ground: Ground.overlay;
+                ground: Ground.background;
                 maximum: root.player.length;
                 // Dragging sets the value, which ends any binding of it, so
                 // what the player reports is put in instead.
@@ -130,7 +130,7 @@ component PlayerCard inherits Rectangle {
             spacing: Tokens.spacing-medium;
 
             ActionIconButton {
-                ground: Ground.overlay;
+                ground: Ground.background;
                 icon: TablerIcons.player-track-prev;
                 icon-size: 20px;
                 size: 36px;
@@ -139,7 +139,7 @@ component PlayerCard inherits Rectangle {
             }
 
             ActionIconButton {
-                ground: Ground.overlay;
+                ground: Ground.background;
                 icon: root.player.is-playing ? TablerIcons.player-pause : TablerIcons.player-play;
                 icon-color: Tokens.accent;
                 icon-size: 24px;
@@ -149,7 +149,7 @@ component PlayerCard inherits Rectangle {
             }
 
             ActionIconButton {
-                ground: Ground.overlay;
+                ground: Ground.background;
                 icon: TablerIcons.player-track-next;
                 icon-size: 20px;
                 size: 36px;
@@ -161,22 +161,21 @@ component PlayerCard inherits Rectangle {
 }
 
 // Every media player that has something to play, the one in use first.
-export component MediaPanel inherits Window {
+export component MediaPanel inherits AttachedPanel {
     title: "deskmat-media-panel";
-    no-frame: true;
-    background: transparent;
+    // Only its own properties are there for the shell.
+    out property <length> content-width: 360px;
+    out property <length> content-height: min(list.preferred-height, 640px);
+    body-width: self.content-width;
+    body-height: self.content-height;
 
     in property <[PlayerItem]> players;
-    out property <length> content-height: list.preferred-height;
 
-    callback content-resized();
     callback toggle(player: int);
     callback next(player: int);
     callback previous(player: int);
     callback seek(player: int, seconds: float);
     callback close-requested();
-
-    changed content-height => { root.content-resized(); }
 
     public function take-focus() {
         keys.focus();
@@ -193,10 +192,6 @@ export component MediaPanel inherits Window {
                 return accept;
             }
             reject
-        }
-
-        Overlay {
-            border-radius: Tokens.corner-radius-large;
         }
 
         list := VerticalLayout {

@@ -1,14 +1,17 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { Overlay } from "@origiri/paint/overlay.slint";
 import { Slider } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { AttachedPanel } from "attached.slint";
 import { Percent } from "display.slint";
 
 // How bright the monitors are.
-export component BrightnessPanel inherits Window {
+export component BrightnessPanel inherits AttachedPanel {
     title: "deskmat-brightness-panel";
-    no-frame: true;
-    background: transparent;
+    // Only its own properties are there for the shell.
+    out property <length> content-width: 320px;
+    out property <length> content-height: 56px;
+    body-width: self.content-width;
+    body-height: self.content-height;
 
     in property <float> level;
 
@@ -34,10 +37,6 @@ export component BrightnessPanel inherits Window {
             accept
         }
 
-        Overlay {
-            border-radius: Tokens.corner-radius-large;
-        }
-
         HorizontalLayout {
             padding-left: Tokens.spacing-medium + Tokens.spacing-small;
             padding-right: self.padding-left;
@@ -59,7 +58,7 @@ export component BrightnessPanel inherits Window {
                 alignment: center;
 
                 Slider {
-                    ground: Ground.overlay;
+                    ground: Ground.background;
                     maximum: 1;
                     // Dragging sets the value, which ends any binding of it,
                     // so what the monitors report is put in instead.
@@ -71,6 +70,7 @@ export component BrightnessPanel inherits Window {
             }
 
             Percent {
+                ground: Ground.background;
                 level: root.level;
             }
         }

@@ -5,19 +5,15 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use deskmat_core::config::BarPosition;
 use deskmat_core::models::{Picture, Playback, Player, PlayerAction, PlayerCommand};
-use deskmat_platform::{Surface, Windows};
+use deskmat_platform::Windows;
 use deskmat_ui::{MediaPanel, PlayerItem};
-use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 use tokio::sync::mpsc;
 
-use crate::bars::{Opened, opened};
-use crate::panel;
+use crate::panel::{Panel, Place};
 use crate::pictures::Pictures;
 
-const WIDTH: u32 = 360;
-const MAX_HEIGHT: u32 = 640;
 /// Dragging the slider moves it many times; the player is told when it rests.
 const REST: Duration = Duration::from_millis(150);
 
@@ -29,8 +25,7 @@ pub struct NowPlaying {
 }
 
 pub struct Media {
-    pub panel: MediaPanel,
-    surface: Surface,
+    pub panel: Panel<MediaPanel>,
     players: RefCell<Vec<Player>>,
     commands: mpsc::UnboundedSender<PlayerCommand>,
     pictures: Rc<Pictures>,
@@ -44,11 +39,9 @@ impl Media {
         commands: mpsc::UnboundedSender<PlayerCommand>,
         pictures: Rc<Pictures>,
     ) -> Result<Self> {
-        let (panel, surface) =
-            windows.create(panel::spec("deskmat-media-panel", WIDTH), MediaPanel::new)?;
+        let panel = Panel::new(windows, "deskmat-media-panel", MediaPanel::new)?;
         Ok(Self {
             panel,
-            surface,
             players: RefCell::default(),
             commands,
             pictures,
@@ -56,42 +49,23 @@ impl Media {
         })
     }
 
-    pub fn configure(&self, bar: BarPosition) {
-        self.surface.update(|spec| spec.anchor = panel::anchor(bar));
-    }
-
-    /// Fit the panel to what it shows.
-    pub fn fit(&self) {
-        let height = self.panel.get_content_height().ceil() as u32;
-        self.surface
-            .update(|spec| spec.size.1 = height.clamp(1, MAX_HEIGHT));
-    }
-
-    pub fn opened(&self) -> Opened {
-        opened(&self.surface)
-    }
-
     pub fn is_open(&self) -> bool {
-        self.surface.is_shown()
+        self.panel.is_open()
     }
 
     /// Open the panel, if there is anything to control.
-    pub fn open(&self, output: Option<&str>) -> Result<()> {
+    pub fn open(&self, place: Place) -> Result<()> {
         if self.players.borrow().is_empty() {
             return Ok(());
         }
-        self.surface
-            .update(|spec| spec.output = output.map(String::from));
         self.show();
-        self.fit();
-        self.panel.show()?;
-        self.panel.invoke_take_focus();
+        self.panel.open(place)?;
+        self.panel.window.invoke_take_focus();
         Ok(())
     }
 
     pub fn close(&self) -> Result<()> {
-        self.panel.hide()?;
-        Ok(())
+        self.panel.close()
     }
 
     pub fn now_playing(&self) -> Option<NowPlaying> {
@@ -171,7 +145,7 @@ impl Media {
             .map(|player| self.item(player, now))
             .collect();
         // Rows stay when only what they show changes: a press on one goes on.
-        let model = self.panel.get_players();
+        let model = self.panel.window.get_players();
         if model.row_count() == items.len() {
             for (row, item) in items.into_iter().enumerate() {
                 if model.row_data(row).as_ref() != Some(&item) {
@@ -179,7 +153,9 @@ impl Media {
                 }
             }
         } else {
-            self.panel.set_players(ModelRc::new(VecModel::from(items)));
+            self.panel
+                .window
+                .set_players(ModelRc::new(VecModel::from(items)));
         }
     }
 

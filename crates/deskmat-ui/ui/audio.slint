@@ -1,8 +1,8 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { Overlay } from "@origiri/paint/overlay.slint";
 import { PressableWash } from "@origiri/assembly/pressable_wash.slint";
 import { ActionIconButton, Slider } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { AttachedPanel } from "attached.slint";
 import { AudioIcons, Percent } from "display.slint";
 
 export enum AudioKind { output, input, stream }
@@ -36,9 +36,9 @@ component Level inherits HorizontalLayout {
     spacing: Tokens.spacing-medium;
 
     ActionIconButton {
-        ground: Ground.overlay;
+        ground: Ground.background;
         icon: root.icon;
-        icon-color: root.item.is-muted ? Tokens.on(Ground.overlay).text-disabled : Tokens.accent;
+        icon-color: root.item.is-muted ? Tokens.on(Ground.background).text-disabled : Tokens.accent;
         clicked => { root.mute-toggled(); }
     }
 
@@ -47,7 +47,7 @@ component Level inherits HorizontalLayout {
         alignment: center;
 
         Slider {
-            ground: Ground.overlay;
+            ground: Ground.background;
             maximum: max(1, root.item.volume);
             // Dragging sets the value, which ends any binding of it, so what
             // the device reports is put in instead.
@@ -59,12 +59,13 @@ component Level inherits HorizontalLayout {
     }
 
     Percent {
+        ground: Ground.background;
         level: root.item.volume;
     }
 }
 
 component Heading inherits Text {
-    color: Tokens.on(Ground.overlay).text-secondary;
+    color: Tokens.on(Ground.background).text-secondary;
     font-size: Tokens.font-size-small;
     font-weight: 600;
 }
@@ -76,7 +77,7 @@ component Devices inherits VerticalLayout {
     callback chosen(id: int);
 
     for device in root.devices: PressableWash {
-        ground: Ground.overlay;
+        ground: Ground.background;
         height: Tokens.control-height;
         border-radius: Tokens.corner-radius;
         selected: device.is-default;
@@ -112,14 +113,17 @@ component Devices inherits VerticalLayout {
 
 component Line inherits Rectangle {
     height: 1px;
-    background: Tokens.on(Ground.overlay).divider;
+    background: Tokens.on(Ground.background).divider;
 }
 
 // The volumes of the devices in use and of every application that plays.
-export component AudioPanel inherits Window {
+export component AudioPanel inherits AttachedPanel {
     title: "deskmat-audio-panel";
-    no-frame: true;
-    background: transparent;
+    // Only its own properties are there for the shell.
+    out property <length> content-width: 380px;
+    out property <length> content-height: min(list.preferred-height, 720px);
+    body-width: self.content-width;
+    body-height: self.content-height;
 
     in property <bool> has-output;
     in property <LevelItem> output;
@@ -128,15 +132,11 @@ export component AudioPanel inherits Window {
     in property <LevelItem> input;
     in property <[DeviceItem]> inputs;
     in property <[LevelItem]> streams;
-    out property <length> content-height: list.preferred-height;
 
-    callback content-resized();
     callback volume-changed(kind: AudioKind, id: int, volume: float);
     callback mute-toggled(kind: AudioKind, id: int);
     callback device-chosen(kind: AudioKind, id: int);
     callback close-requested();
-
-    changed content-height => { root.content-resized(); }
 
     public function take-focus() {
         keys.focus();
@@ -149,10 +149,6 @@ export component AudioPanel inherits Window {
                 return accept;
             }
             reject
-        }
-
-        Overlay {
-            border-radius: Tokens.corner-radius-large;
         }
 
         Flickable {
@@ -233,7 +229,7 @@ export component AudioPanel inherits Window {
                                 width: 20px;
                                 height: 20px;
                                 source: TablerIcons.app-window;
-                                colorize: Tokens.on(Ground.overlay).text-secondary;
+                                colorize: Tokens.on(Ground.background).text-secondary;
                             }
                         }
 

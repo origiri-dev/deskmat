@@ -15,7 +15,7 @@ use deskmat_core::models::{
 use deskmat_platform::ShellRuntime;
 use deskmat_services::hyprland::HyprlandService;
 use deskmat_services::power;
-use deskmat_ui::{Appearance, BarState, MainBar};
+use deskmat_ui::{Appearance, BarState, MainBar, PanelState};
 use slint::{CloseRequestResponse, ComponentHandle, SharedString, Timer, TimerMode};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
@@ -23,7 +23,7 @@ use tracing::{error, info};
 
 use crate::applications::Applications;
 use crate::audio::{Sound, target};
-use crate::bars::Bars;
+use crate::bars::{Bars, Button};
 use crate::brightness::Brightness;
 use crate::clock::Calendar;
 use crate::display::Display;
@@ -63,13 +63,6 @@ pub fn on_ui<R: Send + 'static>(
         });
     });
     receiver
-}
-
-/// How long a bar is, in logical pixels.
-fn length(bar: &MainBar) -> f32 {
-    let window = bar.window();
-    let size = window.size().to_logical(window.scale_factor());
-    size.width.max(size.height)
 }
 
 /// What a callback has the shell do beside a button on the bar.
@@ -141,17 +134,17 @@ impl Shell {
         let notifications =
             Notifications::new(&windows, &config.notifications, services.replies, pictures)?;
         let appearance = Appearance::new(config.theme.to_settings());
-        appearance.attach(&taskbar.menu.window);
+        appearance.attach(&taskbar.menu.0.window);
         appearance.attach(&launcher.window);
-        appearance.attach(&calendar.panel);
-        appearance.attach(&sound.panel);
+        appearance.attach(&calendar.panel.window);
+        appearance.attach(&sound.panel.window);
         appearance.attach(&display.window);
-        appearance.attach(&brightness.panel);
+        appearance.attach(&brightness.panel.window);
         appearance.attach(&power.window);
-        appearance.attach(&media.panel);
-        appearance.attach(&tray.menu.window);
+        appearance.attach(&media.panel.window);
+        appearance.attach(&tray.menu.0.window);
         appearance.attach(&notifications.popups);
-        appearance.attach(&notifications.panel);
+        appearance.attach(&notifications.panel.window);
 
         let shell = Rc::new(Self {
             config_path,
@@ -180,7 +173,7 @@ impl Shell {
         runtime.on_outputs_changed(move |outputs| {
             if let Some(shell) = weak.upgrade() {
                 info!("Outputs: {}", outputs.join(", "));
-                let placed = shell.bars.place(outputs, |bar, output| {
+                let placed = shell.bars.put_on(outputs, |bar, output| {
                     shell.appearance.attach(bar);
                     shell.connect_bar(bar, output);
                 });
@@ -207,15 +200,15 @@ impl Shell {
     fn configure(&self, config: &DeskmatConfig) {
         self.appearance.set_settings(config.theme.to_settings());
         self.bars.configure(&config.bar);
-        self.taskbar.configure(&config.taskbar, config.bar.position);
+        self.taskbar.configure(&config.taskbar, &config.bar);
         self.launcher.configure(&config.launcher);
-        self.calendar.configure(config.bar.position);
-        self.sound.configure(config.bar.position);
-        self.brightness.configure(config.bar.position);
-        self.media.configure(config.bar.position);
-        self.tray.menu.configure(config.bar.position);
+        self.calendar.panel.configure(&config.bar);
+        self.sound.panel.configure(&config.bar);
+        self.brightness.panel.configure(&config.bar);
+        self.media.panel.configure(&config.bar);
+        self.tray.menu.0.configure(&config.bar);
         self.notifications
-            .configure(&config.notifications, config.bar.position);
+            .configure(&config.notifications, &config.bar);
     }
 
     pub fn handle(&self, event: ShellEvent) {
@@ -261,13 +254,28 @@ impl Shell {
     /// Open the volumes on `output`, or where the compositor chooses.
     pub fn open_sound(&self, output: Option<&str>) -> Result<()> {
         self.close_all()?;
-        self.sound.open(output)
+        match self.bars.place(output, Button::Sound) {
+            Some(place) => self.sound.open(place),
+            None => Ok(()),
+        }
+    }
+
+    /// Open the calendar on `output`.
+    fn open_calendar(&self, output: Option<&str>) -> Result<()> {
+        self.close_all()?;
+        match self.bars.place(output, Button::Clock) {
+            Some(place) => self.calendar.open(place),
+            None => Ok(()),
+        }
     }
 
     /// Open the brightness on `output`, or where the compositor chooses.
     pub fn open_brightness(&self, output: Option<&str>) -> Result<()> {
         self.close_all()?;
-        self.brightness.open(output)
+        match self.bars.place(output, Button::Brightness) {
+            Some(place) => self.brightness.open(place),
+            None => Ok(()),
+        }
     }
 
     /// Open the power menu on `output`, or where the compositor chooses.
@@ -279,13 +287,19 @@ impl Shell {
     /// Open the media players on `output`, or where the compositor chooses.
     pub fn open_media(&self, output: Option<&str>) -> Result<()> {
         self.close_all()?;
-        self.media.open(output)
+        match self.bars.place(output, Button::Media) {
+            Some(place) => self.media.open(place),
+            None => Ok(()),
+        }
     }
 
     /// Open the list of notifications on `output`, or where the compositor chooses.
     pub fn open_notifications(&self, output: Option<&str>) -> Result<()> {
         self.close_all()?;
-        self.notifications.open(output)
+        match self.bars.place(output, Button::Notifications) {
+            Some(place) => self.notifications.open(place),
+            None => Ok(()),
+        }
     }
 
     /// Close whatever the bar opened; there is only one of them at a time.
@@ -309,18 +323,18 @@ impl Shell {
         self.bars.update(|shown| {
             shown.launcher = self.launcher.opened();
             shown.tasks = self.taskbar.tasks();
-            shown.task_menu = self.taskbar.menu.opened();
+            shown.task_menu = self.taskbar.menu.0.opened();
             shown.tray = self.tray.icons();
-            shown.tray_menu = self.tray.menu.opened();
-            shown.calendar = self.calendar.opened();
+            shown.tray_menu = self.tray.menu.0.opened();
+            shown.calendar = self.calendar.panel.opened();
             shown.volume = self.sound.volume();
-            shown.sound = self.sound.opened();
+            shown.sound = self.sound.panel.opened();
             shown.brightness = self.brightness.percent();
-            shown.brightness_panel = self.brightness.opened();
+            shown.brightness_panel = self.brightness.panel.opened();
             shown.power = self.power.opened();
             shown.media = self.media.now_playing();
-            shown.media_panel = self.media.opened();
-            shown.notifications = self.notifications.opened();
+            shown.media_panel = self.media.panel.opened();
+            shown.notifications = self.notifications.panel.opened();
             shown.notification_count = self.notifications.count();
         });
         if self.countdown.running() != self.notifications.is_counting() {
@@ -340,31 +354,31 @@ impl Shell {
 
     /// Close what is open on an output that is not one of `outputs`.
     fn leave_gone(&self, outputs: &[String]) -> Result<()> {
-        if self.taskbar.menu.opened().is_gone(outputs) {
+        if self.taskbar.menu.0.opened().is_gone(outputs) {
             self.taskbar.close_menu()?;
         }
         if self.launcher.opened().is_gone(outputs) {
             self.launcher.close()?;
         }
-        if self.calendar.opened().is_gone(outputs) {
+        if self.calendar.panel.opened().is_gone(outputs) {
             self.calendar.close()?;
         }
-        if self.sound.opened().is_gone(outputs) {
+        if self.sound.panel.opened().is_gone(outputs) {
             self.sound.close()?;
         }
-        if self.brightness.opened().is_gone(outputs) {
+        if self.brightness.panel.opened().is_gone(outputs) {
             self.brightness.close()?;
         }
         if self.power.opened().is_gone(outputs) {
             self.power.close()?;
         }
-        if self.media.opened().is_gone(outputs) {
+        if self.media.panel.opened().is_gone(outputs) {
             self.media.close()?;
         }
-        if self.tray.menu.opened().is_gone(outputs) {
+        if self.tray.menu.0.opened().is_gone(outputs) {
             self.tray.close()?;
         }
-        if self.notifications.opened().is_gone(outputs) {
+        if self.notifications.panel.opened().is_gone(outputs) {
             self.notifications.close()?;
         }
         Ok(())
@@ -458,28 +472,16 @@ impl Shell {
 
     /// A callback of the bar on `output` that gets the name of something on
     /// it and where that is.
-    fn at(
-        self: &Rc<Self>,
-        bar: &MainBar,
-        output: &str,
-        work: WorkAt,
-    ) -> impl Fn(SharedString, f32) + 'static {
+    fn at(self: &Rc<Self>, output: &str, work: WorkAt) -> impl Fn(SharedString, f32) + 'static {
         let run = self.runner();
-        let bar = bar.as_weak();
         let output = output.to_string();
         move |name, middle| {
-            let Some(length) = bar.upgrade().map(|bar| length(&bar)) else {
-                return;
-            };
-            run(&|shell| {
-                let place = Place {
-                    output: output.clone(),
-                    length,
-                    end_gap: shell.bars.end_gap(),
-                    middle,
-                };
-                work(shell, &name, place)
-            });
+            run(
+                &|shell| match shell.bars.place(Some(&output), Button::At(middle)) {
+                    Some(place) => work(shell, &name, place),
+                    None => Ok(()),
+                },
+            );
         }
     }
 
@@ -519,11 +521,10 @@ impl Shell {
         let here = output.to_string();
         state.on_clock_clicked(move || {
             run(&|shell| {
-                if shell.calendar.is_open() {
+                if shell.calendar.panel.is_open() {
                     shell.calendar.close()
                 } else {
-                    shell.close_all()?;
-                    shell.calendar.open(Some(&here))
+                    shell.open_calendar(Some(&here))
                 }
             });
         });
@@ -575,15 +576,15 @@ impl Shell {
                 }
             });
         });
-        state.on_tray_clicked(self.at(bar, output, |shell, item, place| {
+        state.on_tray_clicked(self.at(output, |shell, item, place| {
             shell.tray.press(item, place, false);
             Ok(())
         }));
-        state.on_tray_menu_requested(self.at(bar, output, |shell, item, place| {
+        state.on_tray_menu_requested(self.at(output, |shell, item, place| {
             shell.tray.press(item, place, true);
             Ok(())
         }));
-        state.on_task_menu_requested(self.at(bar, output, |shell, key, place| {
+        state.on_task_menu_requested(self.at(output, |shell, key, place| {
             shell.close_all()?;
             shell.taskbar.open_menu(key, place)
         }));
@@ -624,11 +625,11 @@ impl Shell {
 
     /// Connect the callbacks of the other windows, and the timers.
     fn connect(self: &Rc<Self>) {
-        let menu = &self.taskbar.menu.window;
+        let menu = &self.taskbar.menu.0.window;
         let run = self.runner();
-        menu.on_content_resized(move || {
+        menu.global::<PanelState>().on_resized(move || {
             run(&|shell| {
-                shell.taskbar.menu.fit();
+                shell.taskbar.menu.0.fit();
                 Ok(())
             });
         });
@@ -672,11 +673,11 @@ impl Shell {
             CloseRequestResponse::KeepWindowShown
         });
 
-        let calendar = &self.calendar.panel;
+        let calendar = &self.calendar.panel.window;
         let run = self.runner();
-        calendar.on_content_resized(move || {
+        calendar.global::<PanelState>().on_resized(move || {
             run(&|shell| {
-                shell.calendar.fit();
+                shell.calendar.panel.fit();
                 Ok(())
             });
         });
@@ -688,11 +689,11 @@ impl Shell {
             CloseRequestResponse::KeepWindowShown
         });
 
-        let sound = &self.sound.panel;
+        let sound = &self.sound.panel.window;
         let run = self.runner();
-        sound.on_content_resized(move || {
+        sound.global::<PanelState>().on_resized(move || {
             run(&|shell| {
-                shell.sound.fit();
+                shell.sound.panel.fit();
                 Ok(())
             });
         });
@@ -720,7 +721,14 @@ impl Shell {
             CloseRequestResponse::KeepWindowShown
         });
 
-        let brightness = &self.brightness.panel;
+        let brightness = &self.brightness.panel.window;
+        let run = self.runner();
+        brightness.global::<PanelState>().on_resized(move || {
+            run(&|shell| {
+                shell.brightness.panel.fit();
+                Ok(())
+            });
+        });
         let run = self.runner();
         brightness.on_level_changed(move |level| {
             run(&|shell| {
@@ -760,11 +768,11 @@ impl Shell {
             CloseRequestResponse::KeepWindowShown
         });
 
-        let media = &self.media.panel;
+        let media = &self.media.panel.window;
         let run = self.runner();
-        media.on_content_resized(move || {
+        media.global::<PanelState>().on_resized(move || {
             run(&|shell| {
-                shell.media.fit();
+                shell.media.panel.fit();
                 Ok(())
             });
         });
@@ -795,11 +803,11 @@ impl Shell {
             CloseRequestResponse::KeepWindowShown
         });
 
-        let menu = &self.tray.menu.window;
+        let menu = &self.tray.menu.0.window;
         let run = self.runner();
-        menu.on_content_resized(move || {
+        menu.global::<PanelState>().on_resized(move || {
             run(&|shell| {
-                shell.tray.menu.fit();
+                shell.tray.menu.0.fit();
                 Ok(())
             });
         });
@@ -837,11 +845,11 @@ impl Shell {
             run(&|shell| shell.notifications.invoke(id, &key));
         });
 
-        let panel = &self.notifications.panel;
+        let panel = &self.notifications.panel.window;
         let run = self.runner();
-        panel.on_content_resized(move || {
+        panel.global::<PanelState>().on_resized(move || {
             run(&|shell| {
-                shell.notifications.fit();
+                shell.notifications.panel.fit();
                 Ok(())
             });
         });

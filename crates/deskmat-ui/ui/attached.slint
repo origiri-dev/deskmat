@@ -1,0 +1,175 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+
+// The edge of the screen the bar is on.
+export enum BarSide { top, bottom, left, right }
+
+// Where the panel in a window is, and its shape. Every window has its own.
+export global PanelState {
+    in property <BarSide> side;
+    // Of the bar, which the panel is a part of.
+    in property <float> ground-opacity: 1;
+    in property <bool> is-open;
+
+    // The bar runs along the side of the screen.
+    out property <bool> is-beside: self.side == BarSide.left || self.side == BarSide.right;
+    // What the bends into the outline of the bar take.
+    out property <length> bend: Tokens.corner-radius == 0px ? 0px : clamp(Tokens.corner-radius-large * 2, 12px, 24px);
+    // How much of the window lies over the line of the bar.
+    out property <length> edge: Tokens.border-width;
+
+    // How long it takes to come out, and to go back.
+    out property <duration> pace: Tokens.anim-short * 1ms;
+
+    // What is in the panel has another size.
+    callback resized();
+}
+
+// Where the outline of the bar turns into that of a panel: the ground fills
+// one corner of a square, and the line runs around the opposite one.
+component Ear inherits Rectangle {
+    in property <bool> fills-right;
+    in property <bool> fills-bottom;
+    in property <length> edge;
+    in property <color> ground;
+
+    // What is left open is a quarter of a circle; the ground is a ring around
+    // it, wide enough to reach the corner.
+    property <length> open: self.width - root.edge;
+    property <length> outer: self.width * 1.5 + 1px;
+    property <length> center-x: root.fills-right ? 0px : self.width;
+    property <length> center-y: root.fills-bottom ? 0px : self.height;
+
+    clip: true;
+
+    Rectangle {
+        x: root.center-x - root.outer;
+        y: root.center-y - root.outer;
+        width: root.outer * 2;
+        height: root.outer * 2;
+        border-radius: root.outer;
+        border-width: root.outer - root.open;
+        border-color: root.ground;
+    }
+
+    if root.edge > 0px: Rectangle {
+        x: root.center-x - root.width;
+        y: root.center-y - root.height;
+        width: root.width * 2;
+        height: root.height * 2;
+        border-radius: root.width;
+        border-width: root.edge;
+        border-color: Tokens.on(Ground.background).border;
+    }
+}
+
+// A panel that grows out of the bar: it has the bar's ground, and its outline
+// is the bar's, bent around it. The window lies over the bar's own line and
+// is longer than the panel by what the bends take at either end.
+export component AttachedPanel inherits Window {
+    no-frame: true;
+    background: transparent;
+
+    // The shell makes the window larger by the edge and the bends.
+    in property <length> body-width;
+    in property <length> body-height;
+
+    changed body-width => { PanelState.resized(); }
+    changed body-height => { PanelState.resized(); }
+
+    private property <length> bend: PanelState.bend;
+    private property <length> edge: PanelState.edge;
+    private property <bool> is-beside: PanelState.is-beside;
+    // It is at the end of its axis: the panel grows towards the beginning.
+    private property <bool> is-far: PanelState.side == BarSide.right || PanelState.side == BarSide.bottom;
+    private property <color> ground: Tokens.background.with-alpha(max(PanelState.ground-opacity, 0.85));
+    // How far it has grown.
+    private property <float> grown;
+    private property <bool> is-open: PanelState.is-open;
+
+    // Set, not bound: a binding is not looked at while nothing is shown, and
+    // would find itself open already.
+    changed is-open => { root.grown = root.is-open ? 1 : 0; }
+
+    private property <length> reach: (root.is-beside ? root.body-width : root.body-height) * root.grown;
+    private property <length> corner: root.bend + root.edge;
+
+    animate grown {
+        duration: PanelState.pace;
+        easing: cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    // Beside the bar there is no line, just ground from one bend to the other.
+    Rectangle {
+        x: !root.is-beside ? root.bend + root.edge : root.is-far ? root.width - self.width : 0px;
+        y: root.is-beside ? root.bend + root.edge : root.is-far ? root.height - self.height : 0px;
+        width: root.is-beside ? min(root.corner, root.edge + root.reach) : root.body-width - root.edge * 2;
+        height: root.is-beside ? root.body-height - root.edge * 2 : min(root.corner, root.edge + root.reach);
+        background: root.ground;
+    }
+
+    // Away from the bar, the three other sides, with their line.
+    Rectangle {
+        x: root.is-beside ? (root.is-far ? 0px : root.corner) : 0px;
+        y: root.is-beside ? 0px : (root.is-far ? 0px : root.corner);
+        width: root.is-beside ? max(0px, root.width - root.corner) : root.width;
+        height: root.is-beside ? root.height : max(0px, root.height - root.corner);
+        clip: true;
+
+        Rectangle {
+            property <length> hidden: root.corner * 2;
+
+            x: !root.is-beside ? root.bend
+                : root.is-far ? parent.width + root.corner - root.edge - root.reach
+                : root.edge + root.reach - self.width - root.corner;
+            y: root.is-beside ? root.bend
+                : root.is-far ? parent.height + root.corner - root.edge - root.reach
+                : root.edge + root.reach - self.height - root.corner;
+            width: root.is-beside ? root.edge + root.reach + self.hidden : root.body-width;
+            height: root.is-beside ? root.body-height : root.edge + root.reach + self.hidden;
+            background: root.ground;
+            border-width: root.edge;
+            border-color: Tokens.on(Ground.background).border;
+            border-radius: root.bend;
+        }
+    }
+
+    if root.bend > 0px: Ear {
+        x: root.is-beside && root.is-far ? root.width - self.width : 0px;
+        y: !root.is-beside && root.is-far ? root.height - self.height : 0px;
+        width: root.corner;
+        height: root.corner;
+        edge: root.edge;
+        ground: root.ground;
+        fills-right: !root.is-beside || root.is-far;
+        fills-bottom: root.is-beside || root.is-far;
+    }
+
+    if root.bend > 0px: Ear {
+        x: root.is-beside ? (root.is-far ? root.width - self.width : 0px) : root.width - self.width;
+        y: root.is-beside ? root.height - self.height : (root.is-far ? root.height - self.height : 0px);
+        width: root.corner;
+        height: root.corner;
+        edge: root.edge;
+        ground: root.ground;
+        fills-right: root.is-beside && root.is-far;
+        fills-bottom: !root.is-beside && root.is-far;
+    }
+
+    // What is in it comes out with its far end first.
+    Rectangle {
+        x: !root.is-beside ? root.bend : root.is-far ? root.width - root.edge - self.width : root.edge;
+        y: root.is-beside ? root.bend : root.is-far ? root.height - root.edge - self.height : root.edge;
+        width: root.is-beside ? root.reach : root.body-width;
+        height: root.is-beside ? root.body-height : root.reach;
+        clip: true;
+
+        Rectangle {
+            x: root.is-beside && !root.is-far ? parent.width - self.width : 0px;
+            y: !root.is-beside && !root.is-far ? parent.height - self.height : 0px;
+            width: root.body-width;
+            height: root.body-height;
+
+            @children
+        }
+    }
+}

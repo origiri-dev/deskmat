@@ -1,24 +1,21 @@
-import { Tokens } from "@origiri/tokens.slint";
-import { Overlay } from "@origiri/paint/overlay.slint";
+import { Tokens, Ground } from "@origiri/tokens.slint";
 import { Calendar } from "@origiri/widgets.slint";
+import { AttachedPanel } from "attached.slint";
 
 // The month, opened from the clock.
-export component CalendarPanel inherits Window {
+export component CalendarPanel inherits AttachedPanel {
     title: "deskmat-calendar-panel";
-    no-frame: true;
-    background: transparent;
+    // Only its own properties are there for the shell.
+    out property <length> content-width: calendar.width + Tokens.spacing-medium * 2;
+    out property <length> content-height: calendar.preferred-height + Tokens.spacing-medium * 2;
+    body-width: self.content-width;
+    body-height: self.content-height;
 
     in property <int> today-year;
     in property <int> today-month;
     in property <int> today-day;
-    out property <length> content-width: calendar.width + Tokens.spacing-medium * 2;
-    out property <length> content-height: calendar.preferred-height + Tokens.spacing-medium * 2;
 
-    callback content-resized();
     callback close-requested();
-
-    changed content-width => { root.content-resized(); }
-    changed content-height => { root.content-resized(); }
 
     // Show today, with the keyboard.
     public function start() {
@@ -56,10 +53,6 @@ export component CalendarPanel inherits Window {
             accept
         }
 
-        Overlay {
-            border-radius: Tokens.corner-radius-large;
-        }
-
         TouchArea {
             scroll-event(event) => {
                 if (event.delta-y == 0) {
@@ -70,6 +63,7 @@ export component CalendarPanel inherits Window {
             }
 
             calendar := Calendar {
+                ground: Ground.background;
                 x: Tokens.spacing-medium;
                 y: Tokens.spacing-medium;
                 height: self.preferred-height;

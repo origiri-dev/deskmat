@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::Result;
-use deskmat_core::config::{BarPosition, NotificationConfig, NotificationPosition};
+use deskmat_core::config::{BarConfig, NotificationConfig, NotificationPosition};
 use deskmat_core::models::{DEFAULT_ACTION, Notification, NotificationReply, Urgency};
 use deskmat_platform::{Anchor, Surface, Windows};
 use deskmat_ui::{NotificationActionItem, NotificationItem, NotificationPanel, NotificationPopups};
@@ -15,21 +15,17 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use tokio::sync::mpsc;
 
 use self::center::{Center, Entry};
-use crate::bars::{Opened, opened};
-use crate::panel;
+use crate::panel::{self, Panel, Place};
 use crate::pictures::Pictures;
 use deskmat_core::clock::Moment;
 
-/// The list scrolls when it would be higher.
-const PANEL_MAX_HEIGHT: u32 = 640;
 /// How often the popups' time is counted down.
 pub const TICK: Duration = Duration::from_millis(100);
 
 pub struct Notifications {
     pub popups: NotificationPopups,
-    pub panel: NotificationPanel,
+    pub panel: Panel<NotificationPanel>,
     popups_surface: Surface,
-    panel_surface: Surface,
     center: RefCell<Center>,
     config: RefCell<NotificationConfig>,
     replies: mpsc::UnboundedSender<NotificationReply>,
@@ -45,14 +41,16 @@ impl Notifications {
         pictures: Rc<Pictures>,
     ) -> Result<Self> {
         let spec = panel::corner("deskmat-notifications", config.width);
-        let panel_spec = panel::spec("deskmat-notification-panel", config.width);
         let (popups, popups_surface) = windows.create(spec, NotificationPopups::new)?;
-        let (panel, panel_surface) = windows.create(panel_spec, NotificationPanel::new)?;
+        let panel = Panel::new(
+            windows,
+            "deskmat-notification-panel",
+            NotificationPanel::new,
+        )?;
         Ok(Self {
             popups,
             panel,
             popups_surface,
-            panel_surface,
             center: RefCell::default(),
             config: RefCell::new(config.clone()),
             replies,
@@ -61,7 +59,7 @@ impl Notifications {
         })
     }
 
-    pub fn configure(&self, config: &NotificationConfig, bar: BarPosition) {
+    pub fn configure(&self, config: &NotificationConfig, bar: &BarConfig) {
         self.config.replace(config.clone());
         let popups = match config.position {
             NotificationPosition::TopLeft => Anchor::TOP | Anchor::LEFT,
@@ -69,32 +67,19 @@ impl Notifications {
             NotificationPosition::BottomLeft => Anchor::BOTTOM | Anchor::LEFT,
             NotificationPosition::BottomRight => Anchor::BOTTOM | Anchor::RIGHT,
         };
-        for (surface, anchor) in [
-            (&self.popups_surface, popups),
-            (&self.panel_surface, panel::anchor(bar)),
-        ] {
-            surface.update(|spec| {
-                spec.size.0 = config.width;
-                spec.anchor = anchor;
-            });
-        }
+        self.popups_surface.update(|spec| {
+            spec.size.0 = config.width;
+            spec.anchor = popups;
+        });
+        self.panel.window.set_panel_width(config.width as f32);
+        self.panel.configure(bar);
     }
 
-    /// Fit the surfaces to what they show.
+    /// Fit the popups' surface to what they show.
     pub fn fit(&self) {
-        let fit = |surface: &Surface, height: f32, most: u32| {
-            surface.update(|spec| spec.size.1 = (height.ceil() as u32).clamp(1, most));
-        };
-        fit(
-            &self.popups_surface,
-            self.popups.get_content_height(),
-            u32::MAX,
-        );
-        fit(
-            &self.panel_surface,
-            self.panel.get_content_height(),
-            PANEL_MAX_HEIGHT,
-        );
+        let height = self.popups.get_content_height().ceil() as u32;
+        self.popups_surface
+            .update(|spec| spec.size.1 = height.max(1));
     }
 
     pub fn count(&self) -> usize {
@@ -107,16 +92,10 @@ impl Notifications {
     }
 
     pub fn is_open(&self) -> bool {
-        self.panel_surface.is_shown()
+        self.panel.is_open()
     }
 
-    pub fn opened(&self) -> Opened {
-        opened(&self.panel_surface)
-    }
-
-    pub fn open(&self, output: Option<&str>) -> Result<()> {
-        self.panel_surface
-            .update(|spec| spec.output = output.map(String::from));
+    pub fn open(&self, place: Place) -> Result<()> {
         // The list shows them all; the popups would only cover it.
         self.change(|center| {
             let shown: Vec<u32> = center.popups().map(|entry| entry.notification.id).collect();
@@ -124,14 +103,13 @@ impl Notifications {
                 center.put_away(id);
             }
         })?;
-        self.panel.show()?;
-        self.panel.invoke_take_focus();
+        self.panel.open(place)?;
+        self.panel.window.invoke_take_focus();
         Ok(())
     }
 
     pub fn close(&self) -> Result<()> {
-        self.panel.hide()?;
-        Ok(())
+        self.panel.close()
     }
 
     pub fn receive(&self, notification: Notification) -> Result<()> {
@@ -200,7 +178,9 @@ impl Notifications {
 
         let any = !popups.is_empty();
         self.popups.set_items(ModelRc::new(VecModel::from(popups)));
-        self.panel.set_items(ModelRc::new(VecModel::from(all)));
+        self.panel
+            .window
+            .set_items(ModelRc::new(VecModel::from(all)));
         self.fit();
         if any && !self.is_open() {
             self.popups.show()?;
