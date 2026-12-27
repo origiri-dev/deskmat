@@ -209,7 +209,7 @@ mod tests {
         let config = NotificationConfig {
             max_visible: 2,
             default_timeout_secs: 5,
-            width: 0,
+            ..NotificationConfig::default()
         };
         let mut center = Center::default();
         for notification in notifications {

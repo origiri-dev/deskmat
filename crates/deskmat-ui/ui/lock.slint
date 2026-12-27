@@ -1,0 +1,141 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+export enum LockPhase { waiting, checking, wrong, broken }
+
+// What covers an output while the session is locked. It only tells what was
+// typed on: the password itself stays out of the user interface.
+export component LockScreen inherits Window {
+    title: "deskmat-lock";
+    no-frame: true;
+    background: Tokens.background;
+
+    in property <string> time;
+    in property <string> date;
+    in property <string> user;
+    in property <LockPhase> phase;
+    // What is broken.
+    in property <string> trouble;
+    // How many characters were typed.
+    in property <int> typed;
+
+    callback key-typed(text: string);
+    callback erased();
+    callback cleared();
+    callback submitted();
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return) {
+                // Holding it down must not try again and again.
+                if (!event.repeat) {
+                    root.submitted();
+                }
+            } else if (event.text == Key.Backspace) {
+                root.erased();
+            } else if (event.text == Key.Escape || (event.modifiers.control && event.text == "u")) {
+                root.cleared();
+            } else if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+                root.key-typed(event.text);
+            }
+            accept
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Tokens.spacing-large;
+
+            Text {
+                text: root.time;
+                color: Tokens.text-primary;
+                font-size: 96px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.date;
+                color: Tokens.on(Ground.background).text-secondary;
+                font-size: 20px;
+                horizontal-alignment: center;
+            }
+
+            Rectangle {
+                height: 40px;
+            }
+
+            Text {
+                text: root.user;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-size-large;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 320px;
+                    height: 44px;
+                    border-radius: Tokens.corner-radius-large;
+                    background: Tokens.on(Ground.background).entry;
+                    border-width: max(1px, Tokens.border-width);
+                    border-color: root.phase == LockPhase.wrong || root.phase == LockPhase.broken ? Tokens.destructive : Tokens.accent;
+                    clip: true;
+
+                    Icon {
+                        x: 14px;
+                        y: round((parent.height - self.height) / 2 / 1px) * 1px;
+                        width: 16px;
+                        height: 16px;
+                        source: TablerIcons.lock;
+                        colorize: Tokens.on(Ground.background).text-secondary;
+                    }
+
+                    if root.typed == 0: Text {
+                        text: "Password";
+                        color: Tokens.on(Ground.background).text-disabled;
+                        font-size: Tokens.font-size-normal;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    // As many as fit: more would only tell how long it is.
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 6px;
+
+                        for dot in min(root.typed, 16): VerticalLayout {
+                            alignment: center;
+
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: root.phase == LockPhase.checking ? Tokens.on(Ground.background).text-disabled : Tokens.text-primary;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                // Its line stays, so that nothing moves.
+                height: 24px;
+                text: root.phase == LockPhase.checking ? "Checking…"
+                    : root.phase == LockPhase.wrong ? "That is not the password"
+                    : root.phase == LockPhase.broken ? root.trouble
+                    : "";
+                color: root.phase == LockPhase.checking ? Tokens.on(Ground.background).text-secondary : Tokens.destructive;
+                font-size: Tokens.font-size-normal;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    public function take-focus() {
+        keys.focus();
+    }
+}

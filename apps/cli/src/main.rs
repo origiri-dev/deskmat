@@ -32,6 +32,20 @@ enum CliCommand {
         #[command(subcommand)]
         action: LauncherAction,
     },
+    /// Control the volume
+    Volume {
+        #[command(subcommand)]
+        action: VolumeAction,
+    },
+    /// Control the brightness of the monitors
+    Brightness {
+        #[command(subcommand)]
+        action: BrightnessAction,
+    },
+    /// Show or hide the menu that ends the session
+    Power,
+    /// Lock the session
+    Lock,
     /// Control the media player in use
     Media {
         #[command(subcommand)]
@@ -53,6 +67,26 @@ enum LauncherAction {
     Toggle,
     Open,
     Close,
+}
+
+#[derive(Subcommand, Debug)]
+enum VolumeAction {
+    /// Show or hide the volumes
+    Panel,
+    Up,
+    Down,
+    /// Mute the sound, or have it back
+    Mute,
+    /// Mute the microphone, or have it back
+    MuteMicrophone,
+}
+
+#[derive(Subcommand, Debug)]
+enum BrightnessAction {
+    /// Show or hide the slider
+    Panel,
+    Up,
+    Down,
 }
 
 #[derive(Subcommand, Debug)]
@@ -81,6 +115,20 @@ fn to_ipc_command(cmd: CliCommand) -> IpcCommand {
             LauncherAction::Open => IpcCommand::LauncherOpen,
             LauncherAction::Close => IpcCommand::LauncherClose,
         },
+        CliCommand::Volume { action } => match action {
+            VolumeAction::Panel => IpcCommand::VolumePanelToggle,
+            VolumeAction::Up => IpcCommand::VolumeUp,
+            VolumeAction::Down => IpcCommand::VolumeDown,
+            VolumeAction::Mute => IpcCommand::VolumeMute,
+            VolumeAction::MuteMicrophone => IpcCommand::MicrophoneMute,
+        },
+        CliCommand::Brightness { action } => match action {
+            BrightnessAction::Panel => IpcCommand::BrightnessPanelToggle,
+            BrightnessAction::Up => IpcCommand::BrightnessUp,
+            BrightnessAction::Down => IpcCommand::BrightnessDown,
+        },
+        CliCommand::Power => IpcCommand::PowerMenuToggle,
+        CliCommand::Lock => IpcCommand::Lock,
         CliCommand::Media { action } => match action {
             MediaAction::Panel => IpcCommand::MediaPanelToggle,
             MediaAction::PlayPause => IpcCommand::MediaPlayPause,

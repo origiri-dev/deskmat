@@ -1,6 +1,6 @@
 //! The configuration on the settings screen.
 
-use deskmat_core::config::{BarPosition, DeskmatConfig};
+use deskmat_core::config::{BarPosition, DeskmatConfig, NotificationPosition};
 use origiri_settings::{ACCENT_SWATCHES, theme_options};
 use origiri_theme::palette::RgbColor;
 use origiri_theme::{ColorScheme, Environment, MaterialSupport, Platform, SystemAppearance};
@@ -93,6 +93,15 @@ pub fn show(window: &SettingsWindow, config: &DeskmatConfig) {
     ui.set_launcher_results(launcher.max_results as f32);
 
     let notifications = &config.notifications;
+    ui.set_notifications_position(
+        match notifications.position {
+            NotificationPosition::TopLeft => "top-left",
+            NotificationPosition::TopRight => "top-right",
+            NotificationPosition::BottomLeft => "bottom-left",
+            NotificationPosition::BottomRight => "bottom-right",
+        }
+        .into(),
+    );
     ui.set_notifications_width(notifications.width as f32);
     ui.set_notifications_visible(notifications.max_visible as f32);
     ui.set_notifications_seconds(notifications.default_timeout_secs as f32);
@@ -134,6 +143,12 @@ pub fn read(window: &SettingsWindow, config: &mut DeskmatConfig) {
     launcher.max_results = ui.get_launcher_results().round() as usize;
 
     let notifications = &mut config.notifications;
+    notifications.position = match ui.get_notifications_position().as_str() {
+        "top-left" => NotificationPosition::TopLeft,
+        "bottom-left" => NotificationPosition::BottomLeft,
+        "bottom-right" => NotificationPosition::BottomRight,
+        _ => NotificationPosition::TopRight,
+    };
     notifications.width = ui.get_notifications_width().round() as u32;
     notifications.max_visible = ui.get_notifications_visible().round() as usize;
     notifications.default_timeout_secs = ui.get_notifications_seconds().round() as u32;
@@ -143,7 +158,7 @@ pub fn read(window: &SettingsWindow, config: &mut DeskmatConfig) {
 mod tests {
     use std::rc::Rc;
 
-    use deskmat_core::config::{BarConfig, LauncherConfig, NotificationConfig};
+    use deskmat_core::config::{BarConfig, LauncherConfig, NotificationConfig, TaskbarConfig};
     use origiri_settings::ThemeChoice;
     use slint::PlatformError;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -174,12 +189,17 @@ mod tests {
                 exclusive_zone: false,
                 opacity: 0.35,
             },
+            // It is changed on the bar itself.
+            taskbar: TaskbarConfig::default(),
             launcher: LauncherConfig {
                 width: 700,
                 height: 500,
                 max_results: 12,
+                // It is changed in the launcher itself.
+                pinned: Vec::new(),
             },
             notifications: NotificationConfig {
+                position: NotificationPosition::BottomLeft,
                 max_visible: 3,
                 default_timeout_secs: 9,
                 width: 420,

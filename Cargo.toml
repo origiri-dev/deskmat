@@ -4,6 +4,7 @@ resolver = "3"
 members = [
   "apps/cli",
   "apps/desktop",
+  "apps/lock",
   "apps/settings",
   "crates/deskmat-core",
   "crates/deskmat-ipc",
@@ -82,6 +83,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 clap = { version = "4.6", features = ["derive"] }
 directories = "6.0"
 freedesktop-icons = "0.4"
+i2cdev = "0.6"
+nix = { version = "0.31", features = ["term", "user"] }
+nonstick = "0.1.2"
+pulseaudio = "0.3"
+zeroize = "1"
 zbus = { version = "5.5", default-features = false, features = ["tokio"] }
 
 [profile.dev.package."*"]

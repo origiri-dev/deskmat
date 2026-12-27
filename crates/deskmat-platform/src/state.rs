@@ -7,7 +7,7 @@ use calloop::LoopHandle;
 use slint::platform::WindowEvent;
 use slint::platform::software_renderer::PremultipliedRgbaColor;
 use slint::{LogicalPosition, SharedString};
-use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
+use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, Region};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
 use smithay_client_toolkit::reexports::client::protocol::{
@@ -27,9 +27,14 @@ use smithay_client_toolkit::seat::pointer::{
     ThemedPointer,
 };
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
+use smithay_client_toolkit::session_lock::{
+    SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface,
+    SessionLockSurfaceConfigure,
+};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
-    Anchor, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+    Anchor, KeyboardInteractivity, LayerShell, LayerShellHandler, LayerSurface,
+    LayerSurfaceConfigure,
 };
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
@@ -43,7 +48,7 @@ use wayland_protocols::wp::viewporter::client::{
 };
 
 use crate::keys::{key_text, pointer_button};
-use crate::surface::{Surface, SurfaceSpec};
+use crate::surface::{Kind, Surface, SurfaceSpec};
 use crate::text_input::TextInput;
 use crate::window::ShellWindow;
 
@@ -61,6 +66,8 @@ pub(crate) struct ShellState {
     outputs_changed: bool,
     seats: SeatState,
     layer_shell: LayerShell,
+    session_lock: SessionLockState,
+    lock: Locking,
     shm: Shm,
     pool: SlotPool,
     scaling: Option<Scaling>,
@@ -75,6 +82,27 @@ pub(crate) struct ShellState {
     /// Keys Slint was told are down.
     held: Vec<SharedString>,
     pub text_input: TextInput,
+}
+
+/// How far locking the session is.
+#[derive(Debug, Default)]
+pub(crate) enum Locking {
+    #[default]
+    No,
+    /// Asked for; the compositor may still refuse.
+    Asked(SessionLock),
+    Locked(SessionLock),
+    /// The compositor refused, or took the lock away.
+    Refused,
+}
+
+impl Locking {
+    fn session(&self) -> Option<&SessionLock> {
+        match self {
+            Self::Asked(lock) | Self::Locked(lock) => Some(lock),
+            Self::No | Self::Refused => None,
+        }
+    }
 }
 
 /// Fractional scaling draws a buffer of any size and has the compositor fit it.
@@ -93,8 +121,7 @@ struct Managed {
 struct Live {
     /// Covers the output below the window to notice presses outside of it.
     outside: Option<Outside>,
-    layer: LayerSurface,
-    spec: SurfaceSpec,
+    on: On,
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     size: (u32, u32),
@@ -103,6 +130,22 @@ struct Live {
     /// The compositor has not shown the last frame yet.
     frame_pending: bool,
     closed: bool,
+}
+
+/// What a window is on.
+enum On {
+    Layer(LayerSurface, SurfaceSpec),
+    /// The output it covers, and is gone with.
+    Lock(SessionLockSurface, WlOutput),
+}
+
+impl On {
+    fn wl_surface(&self) -> &WlSurface {
+        match self {
+            Self::Layer(layer, _) => layer.wl_surface(),
+            Self::Lock(lock, _) => lock.wl_surface(),
+        }
+    }
 }
 
 struct Outside {
@@ -149,6 +192,8 @@ impl ShellState {
             seats: SeatState::new(globals, &qh),
             layer_shell: LayerShell::bind(globals, &qh)
                 .context("zwlr_layer_shell_v1 is not available")?,
+            session_lock: SessionLockState::new(globals, &qh),
+            lock: Locking::default(),
             pool: SlotPool::new(1920 * 64 * 4, &shm).context("Failed to create a wl_shm pool")?,
             text_input: TextInput::bind(globals, &qh),
             shm,
@@ -201,7 +246,7 @@ impl ShellState {
                 managed
                     .live
                     .as_ref()
-                    .is_some_and(|live| live.layer.wl_surface() == surface)
+                    .is_some_and(|live| live.on.wl_surface() == surface)
             })
             .map(|managed| Rc::clone(&managed.window))
     }
@@ -210,7 +255,7 @@ impl ShellState {
         self.windows
             .iter_mut()
             .filter_map(|managed| managed.live.as_mut())
-            .find(|live| live.layer.wl_surface() == surface)
+            .find(|live| live.on.wl_surface() == surface)
     }
 
     /// Bring every surface in line with its window, and draw what changed.
@@ -227,41 +272,21 @@ impl ShellState {
         for index in 0..self.windows.len() {
             let managed = &self.windows[index];
             let shown = managed.surface.is_shown();
-            let spec = managed.surface.0.spec.borrow().clone();
+            let kind = managed.surface.0.kind.borrow().clone();
 
             let gone = managed
                 .live
                 .as_ref()
-                // These two are fixed when it is made.
-                .is_some_and(|live| {
-                    !shown
-                        || live.closed
-                        || live.spec.closes_on_outside_press != spec.closes_on_outside_press
-                        || live.spec.output != spec.output
-                });
+                .is_some_and(|live| !shown || live.closed || !self.fits(live, &kind));
             if gone {
                 self.close(index);
             }
             if !shown {
                 continue;
             }
-            if self.windows[index].live.is_none() {
-                let output = match &spec.output {
-                    Some(name) => match self.output(name) {
-                        Some(output) => Some(output),
-                        None => continue,
-                    },
-                    // Without any output the compositor would close it at once.
-                    None if self.outputs.outputs().next().is_none() => continue,
-                    None => None,
-                };
-                self.open(index, spec, output.as_ref());
-            } else if let Some(live) = &mut self.windows[index].live
-                && live.spec != spec
-            {
-                describe(&live.layer, &spec);
-                live.layer.commit();
-                live.spec = spec;
+            match kind {
+                Kind::Layer(spec) => self.update_layer(index, spec),
+                Kind::Lock(output) => self.update_lock(index, &output),
             }
             if let Err(error) = self.draw(index) {
                 tracing::error!("Failed to draw a window: {error:#}");
@@ -278,7 +303,124 @@ impl ShellState {
         self.text_input.sync(field);
     }
 
-    fn open(&mut self, index: usize, spec: SurfaceSpec, output: Option<&WlOutput>) {
+    /// Whether what a window is on can become `kind` without being made anew.
+    fn fits(&self, live: &Live, kind: &Kind) -> bool {
+        match (&live.on, kind) {
+            // These are fixed when it is made.
+            (On::Layer(_, old), Kind::Layer(new)) => {
+                old.closes_on_outside_press == new.closes_on_outside_press
+                    && old.output == new.output
+                    && old.takes_pointer == new.takes_pointer
+            }
+            (On::Lock(_, output), Kind::Lock(_)) => self.outputs.outputs().any(|o| o == *output),
+            _ => false,
+        }
+    }
+
+    fn update_layer(&mut self, index: usize, spec: SurfaceSpec) {
+        let Some(live) = &mut self.windows[index].live else {
+            let output = match &spec.output {
+                Some(name) => match self.output(name) {
+                    Some(output) => Some(output),
+                    None => return,
+                },
+                // Without any output the compositor would close it at once.
+                None if self.outputs.outputs().next().is_none() => return,
+                None => None,
+            };
+            self.open_layer(index, spec, output.as_ref());
+            return;
+        };
+        if let On::Layer(layer, old) = &mut live.on
+            && *old != spec
+        {
+            describe(layer, &spec);
+            layer.commit();
+            *old = spec;
+        }
+    }
+
+    fn update_lock(&mut self, index: usize, output: &str) {
+        if self.windows[index].live.is_some() {
+            return;
+        }
+        let Some((lock, output)) = self.lock.session().cloned().zip(self.output(output)) else {
+            return;
+        };
+        let surface = self.compositor.create_surface(&self.qh);
+        let (viewport, fractional) = self.scale(&surface);
+        let surface = lock.create_lock_surface(surface, &output, &self.qh);
+        self.show_on(index, On::Lock(surface, output), viewport, fractional);
+    }
+
+    /// What scales `surface`, if the compositor can by any factor.
+    fn scale(&self, surface: &WlSurface) -> (Option<WpViewport>, Option<WpFractionalScaleV1>) {
+        self.scaling
+            .as_ref()
+            .map(|scaling| {
+                (
+                    scaling.viewporter.get_viewport(surface, &self.qh, ()),
+                    scaling
+                        .manager
+                        .get_fractional_scale(surface, &self.qh, surface.clone()),
+                )
+            })
+            .unzip()
+    }
+
+    fn show_on(
+        &mut self,
+        index: usize,
+        on: On,
+        viewport: Option<WpViewport>,
+        fractional: Option<WpFractionalScaleV1>,
+    ) {
+        let managed = &mut self.windows[index];
+        managed.window.repaint_all();
+        managed.live = Some(Live {
+            outside: None,
+            on,
+            size: (0, 0),
+            viewport,
+            fractional,
+            scale: 1.0,
+            configured: false,
+            frame_pending: false,
+            closed: false,
+        });
+    }
+
+    /// Ask the compositor to lock the session. Only windows made for that are
+    /// visible from then on.
+    pub fn lock_session(&mut self) -> Result<()> {
+        let lock = self
+            .session_lock
+            .lock(&self.qh)
+            .context("The compositor cannot lock the session")?;
+        self.lock = Locking::Asked(lock);
+        Ok(())
+    }
+
+    pub fn locking(&self) -> &Locking {
+        &self.lock
+    }
+
+    /// Unlock the session, and see to it that the compositor knows. Whether
+    /// it was locked: until it is, there is nothing to unlock.
+    pub fn unlock_session(&mut self) -> Result<bool> {
+        let Locking::Locked(lock) = &self.lock else {
+            return Ok(false);
+        };
+        lock.unlock();
+        // Without this the message could end with the process, and the
+        // session would stay locked with nobody to unlock it.
+        self.conn
+            .roundtrip()
+            .context("The compositor does not answer")?;
+        Ok(true)
+    }
+
+    fn open_layer(&mut self, index: usize, spec: SurfaceSpec, output: Option<&WlOutput>) {
         let outside = self
             .scaling
             .as_ref()
@@ -301,18 +443,7 @@ impl ShellState {
             });
 
         let surface = self.compositor.create_surface(&self.qh);
-        let (viewport, fractional) = self
-            .scaling
-            .as_ref()
-            .map(|scaling| {
-                (
-                    scaling.viewporter.get_viewport(&surface, &self.qh, ()),
-                    scaling
-                        .manager
-                        .get_fractional_scale(&surface, &self.qh, surface.clone()),
-                )
-            })
-            .unzip();
+        let (viewport, fractional) = self.scale(&surface);
         let layer = self.layer_shell.create_layer_surface(
             &self.qh,
             surface,
@@ -321,29 +452,25 @@ impl ShellState {
             output,
         );
         describe(&layer, &spec);
+        if !spec.takes_pointer {
+            match Region::new(&self.compositor) {
+                Ok(nothing) => layer.set_input_region(Some(nothing.wl_region())),
+                Err(error) => tracing::error!("The pointer does not go through: {error}"),
+            }
+        }
         layer.commit();
 
-        let managed = &mut self.windows[index];
-        managed.window.repaint_all();
-        managed.live = Some(Live {
-            outside,
-            layer,
-            size: spec.size,
-            spec,
-            viewport,
-            fractional,
-            scale: 1.0,
-            configured: false,
-            frame_pending: false,
-            closed: false,
-        });
+        self.show_on(index, On::Layer(layer, spec), viewport, fractional);
+        if let Some(live) = &mut self.windows[index].live {
+            live.outside = outside;
+        }
     }
 
     fn close(&mut self, index: usize) {
         let Some(live) = self.windows[index].live.take() else {
             return;
         };
-        let surface = live.layer.wl_surface();
+        let surface = live.on.wl_surface();
         let window = Rc::clone(&self.windows[index].window);
         if self.pointer_on.as_ref() == Some(surface) {
             self.pointer_on = None;
@@ -370,7 +497,7 @@ impl ShellState {
             return Ok(());
         }
 
-        let surface = live.layer.wl_surface();
+        let surface = live.on.wl_surface();
         let mut result = Ok(());
         window.paint(|size, pixels, changed| {
             let (buffer, canvas) = match self.pool.create_buffer(
@@ -402,7 +529,7 @@ impl ShellState {
         }
         surface.frame(&self.qh, surface.clone());
         live.frame_pending = true;
-        live.layer.commit();
+        surface.commit();
         Ok(())
     }
 
@@ -429,6 +556,27 @@ impl ShellState {
         for text in self.held.drain(..) {
             window.dispatch(WindowEvent::KeyReleased { text });
         }
+    }
+
+    fn focus_keyboard(&mut self, surface: WlSurface) {
+        self.keyboard_on = Some(surface);
+        if let Some(window) = self.focused_window() {
+            window.dispatch(WindowEvent::WindowActiveChanged(true));
+        }
+    }
+
+    /// The surface that has the keyboard when nothing told so: keys come only
+    /// while one has it, but the toolkit does not pass on that a surface got
+    /// it before the first keymap came. A lock screen must not miss keys.
+    fn expects_keys(&self) -> Option<WlSurface> {
+        self.windows
+            .iter()
+            .filter_map(|managed| managed.live.as_ref())
+            .find(|live| match &live.on {
+                On::Layer(_, spec) => spec.keyboard != KeyboardInteractivity::None,
+                On::Lock(..) => true,
+            })
+            .map(|live| live.on.wl_surface().clone())
     }
 
     fn focused_window(&self) -> Option<Rc<ShellWindow>> {
@@ -529,7 +677,7 @@ impl LayerShellHandler for ShellState {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         for managed in &mut self.windows {
             if let Some(live) = &mut managed.live
-                && (live.layer == *layer
+                && (matches!(&live.on, On::Layer(own, _) if own == layer)
                     || live.outside.as_ref().is_some_and(|o| o.layer == *layer))
             {
                 live.closed = true;
@@ -548,10 +696,10 @@ impl LayerShellHandler for ShellState {
         let (width, height) = configure.new_size;
         if let Some(live) = self.live_mut(layer.wl_surface()) {
             let or_asked = |given, asked| if given == 0 { asked } else { given };
-            live.size = (
-                or_asked(width, live.spec.size.0),
-                or_asked(height, live.spec.size.1),
-            );
+            let On::Layer(_, spec) = &live.on else {
+                return;
+            };
+            live.size = (or_asked(width, spec.size.0), or_asked(height, spec.size.1));
             live.configured = true;
             return;
         }
@@ -578,6 +726,30 @@ impl LayerShellHandler for ShellState {
                 }
                 Err(error) => tracing::error!("Failed to cover the output: {error}"),
             }
+        }
+    }
+}
+
+impl SessionLockHandler for ShellState {
+    fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, lock: SessionLock) {
+        self.lock = Locking::Locked(lock);
+    }
+
+    fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
+        self.lock = Locking::Refused;
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: SessionLockSurface,
+        configure: SessionLockSurfaceConfigure,
+        _: u32,
+    ) {
+        if let Some(live) = self.live_mut(surface.wl_surface()) {
+            live.size = configure.new_size;
+            live.configured = true;
         }
     }
 }
@@ -730,10 +902,7 @@ impl KeyboardHandler for ShellState {
         _: &[u32],
         _: &[Keysym],
     ) {
-        self.keyboard_on = Some(surface.clone());
-        if let Some(window) = self.focused_window() {
-            window.dispatch(WindowEvent::WindowActiveChanged(true));
-        }
+        self.focus_keyboard(surface.clone());
     }
 
     fn leave(
@@ -762,6 +931,11 @@ impl KeyboardHandler for ShellState {
         _: u32,
         event: KeyEvent,
     ) {
+        if self.keyboard_on.is_none()
+            && let Some(surface) = self.expects_keys()
+        {
+            self.focus_keyboard(surface);
+        }
         if let (Some(window), Some(text)) = (self.focused_window(), key_text(&event)) {
             self.held.push(text.clone());
             window.dispatch(WindowEvent::KeyPressed { text });
@@ -870,6 +1044,7 @@ smithay_client_toolkit::delegate_seat!(ShellState);
 smithay_client_toolkit::delegate_pointer!(ShellState);
 smithay_client_toolkit::delegate_keyboard!(ShellState);
 smithay_client_toolkit::delegate_layer!(ShellState);
+smithay_client_toolkit::delegate_session_lock!(ShellState);
 smithay_client_toolkit::delegate_shm!(ShellState);
 smithay_client_toolkit::delegate_registry!(ShellState);
 

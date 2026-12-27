@@ -12,11 +12,12 @@ Modern, elegant Wayland desktop shell designed for Hyprland on NixOS, built with
 
 - `apps/desktop` (`deskmat`) -- Main desktop shell executable and daemon.
 - `apps/cli` (`deskmatctl`) -- Command-line client that controls the running shell over IPC.
+- `apps/lock` (`deskmat-lock`) -- Lock screen, a program of its own so that the session stays locked whatever happens to the shell.
 - `apps/settings` (`deskmat-settings`) -- Standalone settings window.
 - `crates/deskmat-core` (`deskmat-core`) -- Domain types, configuration, and the events services send.
 - `crates/deskmat-ipc` (`deskmat-ipc`) -- Local Unix socket IPC protocol, server, and client.
 - `crates/deskmat-platform` (`deskmat-platform`) -- Slint windows on Wayland layer-shell surfaces: event loop, software rendering at any scale, input, and input methods.
-- `crates/deskmat-services` (`deskmat-services`) -- Services for applications, icons, Hyprland IPC, system telemetry, media players, and notifications.
+- `crates/deskmat-services` (`deskmat-services`) -- Services for applications, icons, Hyprland IPC, sound, monitor brightness, system telemetry, media players, the system tray, and notifications.
 - `crates/deskmat-ui` (`deskmat-ui`) -- Slint UI components, themes, and presentation models.
 
 ## Building and Running
@@ -24,7 +25,7 @@ Modern, elegant Wayland desktop shell designed for Hyprland on NixOS, built with
 ### Prerequisites
 
 - Rust stable (2024 edition)
-- Wayland and font libraries (`libwayland`, `libxkbcommon`, `fontconfig`)
+- Wayland and font libraries (`libwayland`, `libxkbcommon`, `fontconfig`) and `libpam`
 - Or enter the development shell using Nix:
 
 ```bash
@@ -42,6 +43,25 @@ just check-fast
 ```bash
 cargo run -p deskmat
 ```
+
+### Run with the Session (Home Manager)
+
+```nix
+imports = [ inputs.deskmat.homeModules.default ];
+programs.deskmat.enable = true;
+```
+
+This installs the shell and starts it with the graphical session, as the user service `deskmat`.
+
+### The Lock Screen
+
+`deskmatctl lock` locks the session, and so does the machine before it sleeps. Whether your password unlocks it can be tried in a terminal, without locking anything:
+
+```bash
+deskmat-lock --check
+```
+
+Passwords are checked by PAM with the configuration `deskmat` if there is one (on NixOS, `security.pam.services.deskmat = { };`), else with `login`.
 
 ### Run Tests
 

@@ -1,0 +1,261 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { PressableWash } from "@origiri/assembly/pressable_wash.slint";
+import { ActionIconButton, Slider } from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { AudioIcons, Percent } from "display.slint";
+
+export enum AudioKind { output, input, stream }
+
+// Something with a volume.
+export struct LevelItem {
+    id: int,
+    name: string,
+    detail: string,
+    picture: image,
+    has-picture: bool,
+    // 1 is full; it can be more.
+    volume: float,
+    is-muted: bool,
+}
+
+export struct DeviceItem {
+    id: int,
+    name: string,
+    is-default: bool,
+}
+
+// A volume: its mute button, its slider, and how much it is.
+component Level inherits HorizontalLayout {
+    in property <LevelItem> item;
+    in property <image> icon;
+
+    callback volume-changed(volume: float);
+    callback mute-toggled();
+
+    spacing: Tokens.spacing-medium;
+
+    ActionIconButton {
+        ground: Ground.overlay;
+        icon: root.icon;
+        icon-color: root.item.is-muted ? Tokens.on(Ground.overlay).text-disabled : Tokens.accent;
+        clicked => { root.mute-toggled(); }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+
+        Slider {
+            ground: Ground.overlay;
+            maximum: max(1, root.item.volume);
+            // Dragging sets the value, which ends any binding of it, so what
+            // the device reports is put in instead.
+            property <float> reported: root.item.volume;
+            init => { self.value = self.reported; }
+            changed reported => { self.value = self.reported; }
+            value-changed(volume) => { root.volume-changed(volume); }
+        }
+    }
+
+    Percent {
+        level: root.item.volume;
+    }
+}
+
+component Heading inherits Text {
+    color: Tokens.on(Ground.overlay).text-secondary;
+    font-size: Tokens.font-size-small;
+    font-weight: 600;
+}
+
+// The devices to choose from; there is nothing to choose with only one.
+component Devices inherits VerticalLayout {
+    in property <[DeviceItem]> devices;
+
+    callback chosen(id: int);
+
+    for device in root.devices: PressableWash {
+        ground: Ground.overlay;
+        height: Tokens.control-height;
+        border-radius: Tokens.corner-radius;
+        selected: device.is-default;
+        clicked => { root.chosen(device.id); }
+
+        HorizontalLayout {
+            padding-left: Tokens.spacing-medium;
+            padding-right: Tokens.spacing-medium;
+            spacing: Tokens.spacing-medium;
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: device.name;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-size-small;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                Icon {
+                    visible: device.is-default;
+                    source: TablerIcons.check;
+                    colorize: Tokens.accent;
+                }
+            }
+        }
+    }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Tokens.on(Ground.overlay).divider;
+}
+
+// The volumes of the devices in use and of every application that plays.
+export component AudioPanel inherits Window {
+    title: "deskmat-audio-panel";
+    no-frame: true;
+    background: transparent;
+
+    in property <bool> has-output;
+    in property <LevelItem> output;
+    in property <[DeviceItem]> outputs;
+    in property <bool> has-input;
+    in property <LevelItem> input;
+    in property <[DeviceItem]> inputs;
+    in property <[LevelItem]> streams;
+    out property <length> content-height: list.preferred-height;
+
+    callback content-resized();
+    callback volume-changed(kind: AudioKind, id: int, volume: float);
+    callback mute-toggled(kind: AudioKind, id: int);
+    callback device-chosen(kind: AudioKind, id: int);
+    callback close-requested();
+
+    changed content-height => { root.content-resized(); }
+
+    public function take-focus() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-requested();
+                return accept;
+            }
+            reject
+        }
+
+        Overlay {
+            border-radius: Tokens.corner-radius-large;
+        }
+
+        Flickable {
+            // Its controls answer to the press at once; the wheel scrolls.
+            interactive: false;
+            content-width: self.width;
+            content-height: list.preferred-height;
+
+            list := VerticalLayout {
+                y: 0px;
+                width: parent.width;
+                height: self.preferred-height;
+                padding: Tokens.spacing-medium + Tokens.spacing-small;
+                spacing: Tokens.spacing-medium;
+
+                Heading {
+                    text: "Output";
+                }
+
+                if !root.has-output: Text {
+                    text: "No sound device";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-normal;
+                }
+
+                if root.has-output: Level {
+                    item: root.output;
+                    icon: AudioIcons.output(root.output.volume, root.output.is-muted);
+                    volume-changed(volume) => { root.volume-changed(AudioKind.output, root.output.id, volume); }
+                    mute-toggled => { root.mute-toggled(AudioKind.output, root.output.id); }
+                }
+
+                if root.outputs.length > 1: Devices {
+                    devices: root.outputs;
+                    chosen(id) => { root.device-chosen(AudioKind.output, id); }
+                }
+
+                if root.has-input: Line { }
+
+                if root.has-input: Heading {
+                    text: "Microphone";
+                }
+
+                if root.has-input: Level {
+                    item: root.input;
+                    icon: AudioIcons.input(root.input.is-muted);
+                    volume-changed(volume) => { root.volume-changed(AudioKind.input, root.input.id, volume); }
+                    mute-toggled => { root.mute-toggled(AudioKind.input, root.input.id); }
+                }
+
+                if root.has-input && root.inputs.length > 1: Devices {
+                    devices: root.inputs;
+                    chosen(id) => { root.device-chosen(AudioKind.input, id); }
+                }
+
+                if root.streams.length > 0: Line { }
+
+                if root.streams.length > 0: Heading {
+                    text: "Applications";
+                }
+
+                for stream in root.streams: VerticalLayout {
+                    HorizontalLayout {
+                        padding-left: Tokens.spacing-small;
+                        spacing: Tokens.spacing-medium;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            if stream.has-picture: Image {
+                                width: 20px;
+                                height: 20px;
+                                source: stream.picture;
+                                image-fit: contain;
+                            }
+
+                            if !stream.has-picture: Icon {
+                                width: 20px;
+                                height: 20px;
+                                source: TablerIcons.app-window;
+                                colorize: Tokens.on(Ground.overlay).text-secondary;
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: stream.detail == "" ? stream.name : stream.name + " — " + stream.detail;
+                            color: Tokens.text-primary;
+                            font-size: Tokens.font-size-small;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    Level {
+                        item: stream;
+                        icon: AudioIcons.output(stream.volume, stream.is-muted);
+                        volume-changed(volume) => { root.volume-changed(AudioKind.stream, stream.id, volume); }
+                        mute-toggled => { root.mute-toggled(AudioKind.stream, stream.id); }
+                    }
+                }
+            }
+        }
+    }
+}

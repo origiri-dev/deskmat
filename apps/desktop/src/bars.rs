@@ -10,17 +10,30 @@ use deskmat_core::models::{BatteryState, Workspace};
 use deskmat_platform::{
     Anchor, KeyboardInteractivity, Layer, Margin, Surface, SurfaceSpec, Windows,
 };
-use deskmat_ui::{BarState, MainBar, WorkspaceItem};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use deskmat_ui::{BarState, MainBar, TaskItem, TrayIcon, WorkspaceItem};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
+use crate::audio::Volume;
 use crate::media::NowPlaying;
+use crate::taskbar::Tasks;
+use deskmat_core::clock::Moment;
 
 /// What the bars show, kept for those that come later.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shown {
-    pub time: String,
+    pub now: Option<Moment>,
+    pub calendar: Opened,
     pub telemetry: Telemetry,
     pub workspaces: Vec<Workspace>,
+    pub tasks: Tasks,
+    pub task_menu: Opened,
+    pub tray: Vec<TrayIcon>,
+    pub tray_menu: Opened,
+    pub volume: Option<Volume>,
+    pub sound: Opened,
+    pub brightness: Option<u32>,
+    pub brightness_panel: Opened,
+    pub power: Opened,
     pub media: Option<NowPlaying>,
     pub media_panel: Opened,
     pub notification_count: usize,
@@ -123,6 +136,11 @@ impl Bars {
         }
     }
 
+    /// The gap at either end of the bars.
+    pub fn end_gap(&self) -> i32 {
+        self.config.borrow().end_gap
+    }
+
     /// Change what the bars show.
     pub fn update(&self, change: impl FnOnce(&mut Shown)) {
         let mut shown = self.shown.borrow().clone();
@@ -147,12 +165,33 @@ fn show_all(bar: &MainBar, output: &str, shown: &Shown) {
     // At the side of the screen there is room for two digits, hardly more.
     let vertical = bar.get_vertical();
     let state = bar.global::<BarState>();
-    let time = if vertical {
-        shown.time.replace(':', "\n")
-    } else {
-        shown.time.clone()
-    };
-    state.set_time(time.into());
+    if let Some(now) = shown.now {
+        let (date, time) = if vertical {
+            (now.narrow_date(), now.narrow_time())
+        } else {
+            (now.date(), now.time())
+        };
+        state.set_date(date.into());
+        state.set_time(time.into());
+    }
+    state.set_calendar_open(shown.calendar.on(output));
+    let tray = shown.tray.iter().map(|icon| TrayIcon {
+        is_open: icon.is_open && shown.tray_menu.on(output),
+        ..icon.clone()
+    });
+    state.set_tray(rows(state.get_tray(), tray.collect()));
+    state.set_has_sound(shown.volume.is_some());
+    if let Some(volume) = shown.volume {
+        state.set_volume_percent(volume.percent as i32);
+        state.set_is_muted(volume.is_muted);
+    }
+    state.set_sound_open(shown.sound.on(output));
+    state.set_has_brightness(shown.brightness.is_some());
+    if let Some(percent) = shown.brightness {
+        state.set_brightness_percent(percent as i32);
+    }
+    state.set_brightness_open(shown.brightness_panel.on(output));
+    state.set_power_open(shown.power.on(output));
     let media = shown.media.as_ref();
     state.set_media_title(
         media
@@ -171,14 +210,13 @@ fn show_all(bar: &MainBar, output: &str, shown: &Shown) {
         .iter()
         .filter(|workspace| workspace.monitor == output)
         .collect();
-    let title = here
-        .iter()
-        .find(|workspace| workspace.is_shown)
-        .map(|workspace| workspace.window_title.as_str())
-        .unwrap_or_default();
-    state.set_window_title(title.into());
+    let tasks = shown.tasks.on(output).iter().map(|task| TaskItem {
+        is_open: task.is_open && shown.task_menu.on(output),
+        ..task.clone()
+    });
+    state.set_tasks(rows(state.get_tasks(), tasks.collect()));
     let items: Vec<WorkspaceItem> = here.into_iter().map(WorkspaceItem::from).collect();
-    show_workspaces(&state, items);
+    state.set_workspaces(rows(state.get_workspaces(), items));
 
     let percent = |value: Option<f32>| {
         value
@@ -203,21 +241,18 @@ fn show_all(bar: &MainBar, output: &str, shown: &Shown) {
     );
 }
 
-/// Only when they differ: a new model makes every button anew, which would
-/// end a press or an animation on them.
-fn show_workspaces(state: &BarState<'_>, items: Vec<WorkspaceItem>) {
-    use slint::Model;
-    let model = state.get_workspaces();
-    if model.iter().eq(items.iter().cloned()) {
-        return;
+/// `items` in the model that has `shown`, if it can be: a new one makes every
+/// button anew, which would end a press or an animation on them.
+pub fn rows<T: Clone + PartialEq + 'static>(shown: ModelRc<T>, items: Vec<T>) -> ModelRc<T> {
+    if shown.row_count() != items.len() {
+        return ModelRc::new(VecModel::from(items));
     }
-    if model.row_count() == items.len() {
-        for (row, item) in items.into_iter().enumerate() {
-            model.set_row_data(row, item);
+    for (row, item) in items.into_iter().enumerate() {
+        if shown.row_data(row).as_ref() != Some(&item) {
+            shown.set_row_data(row, item);
         }
-    } else {
-        state.set_workspaces(ModelRc::new(VecModel::from(items)));
     }
+    shown
 }
 
 fn spec(config: &BarConfig, output: &str) -> SurfaceSpec {
@@ -265,6 +300,7 @@ fn spec(config: &BarConfig, output: &str) -> SurfaceSpec {
             0
         },
         keyboard: KeyboardInteractivity::None,
+        takes_pointer: true,
         closes_on_outside_press: false,
     }
 }

@@ -1,5 +1,6 @@
 //! `deskmat-core`: Domain models, configuration, and shared events for the `deskmat` Wayland shell.
 
+pub mod clock;
 pub mod config;
 pub mod error;
 pub mod events;

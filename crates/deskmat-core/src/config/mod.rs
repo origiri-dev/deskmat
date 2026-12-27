@@ -61,13 +61,26 @@ impl Default for BarConfig {
     }
 }
 
+/// The applications on the bar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskbarConfig {
+    /// Those that are there even while they do not run: the names of their
+    /// desktop files, without `.desktop`.
+    pub pinned: Vec<String>,
+}
+
 /// Application launcher configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
     pub width: u32,
     pub height: u32,
+    /// How many applications a search shows.
     pub max_results: usize,
+    /// Those that come first while nothing is searched for: the names of
+    /// their desktop files, without `.desktop`.
+    pub pinned: Vec<String>,
 }
 
 impl Default for LauncherConfig {
@@ -76,14 +89,27 @@ impl Default for LauncherConfig {
             width: 600,
             height: 450,
             max_results: 8,
+            pinned: Vec::new(),
         }
     }
+}
+
+/// The corner of the screen notifications pop up in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotificationPosition {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
 /// Notification popup configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationConfig {
+    pub position: NotificationPosition,
     /// How many popups show at once.
     pub max_visible: usize,
     /// How long a popup stays when its application does not say.
@@ -94,6 +120,7 @@ pub struct NotificationConfig {
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
+            position: NotificationPosition::TopRight,
             max_visible: 5,
             default_timeout_secs: 5,
             width: 360,
@@ -106,6 +133,7 @@ impl Default for NotificationConfig {
 #[serde(default)]
 pub struct DeskmatConfig {
     pub bar: BarConfig,
+    pub taskbar: TaskbarConfig,
     pub launcher: LauncherConfig,
     pub notifications: NotificationConfig,
     #[serde(deserialize_with = "theme_over_default")]
@@ -116,6 +144,7 @@ impl Default for DeskmatConfig {
     fn default() -> Self {
         Self {
             bar: BarConfig::default(),
+            taskbar: TaskbarConfig::default(),
             launcher: LauncherConfig::default(),
             notifications: NotificationConfig::default(),
             theme: default_theme(),

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::Result;
-use deskmat_core::config::{BarPosition, NotificationConfig};
+use deskmat_core::config::{BarPosition, NotificationConfig, NotificationPosition};
 use deskmat_core::models::{DEFAULT_ACTION, Notification, NotificationReply, Urgency};
 use deskmat_platform::{Anchor, Surface, Windows};
 use deskmat_ui::{NotificationActionItem, NotificationItem, NotificationPanel, NotificationPopups};
@@ -18,6 +18,7 @@ use self::center::{Center, Entry};
 use crate::bars::{Opened, opened};
 use crate::panel;
 use crate::pictures::Pictures;
+use deskmat_core::clock::Moment;
 
 /// The list scrolls when it would be higher.
 const PANEL_MAX_HEIGHT: u32 = 640;
@@ -62,11 +63,12 @@ impl Notifications {
 
     pub fn configure(&self, config: &NotificationConfig, bar: BarPosition) {
         self.config.replace(config.clone());
-        let popups = Anchor::RIGHT
-            | match bar {
-                BarPosition::Bottom => Anchor::BOTTOM,
-                _ => Anchor::TOP,
-            };
+        let popups = match config.position {
+            NotificationPosition::TopLeft => Anchor::TOP | Anchor::LEFT,
+            NotificationPosition::TopRight => Anchor::TOP | Anchor::RIGHT,
+            NotificationPosition::BottomLeft => Anchor::BOTTOM | Anchor::LEFT,
+            NotificationPosition::BottomRight => Anchor::BOTTOM | Anchor::RIGHT,
+        };
         for (surface, anchor) in [
             (&self.popups_surface, popups),
             (&self.panel_surface, panel::anchor(bar)),
@@ -134,7 +136,7 @@ impl Notifications {
 
     pub fn receive(&self, notification: Notification) -> Result<()> {
         let config = self.config.borrow().clone();
-        self.change(|center| center.receive(notification, crate::shell::time(), &config))
+        self.change(|center| center.receive(notification, Moment::now().time(), &config))
     }
 
     pub fn withdraw(&self, id: u32) -> Result<()> {
@@ -185,7 +187,14 @@ impl Notifications {
         }
         self.count.set(center.len());
 
-        let popups: Vec<_> = center.popups().map(|entry| self.item(entry)).collect();
+        let mut popups: Vec<_> = center.popups().map(|entry| self.item(entry)).collect();
+        // The newest is always the one next to the edge.
+        if matches!(
+            self.config.borrow().position,
+            NotificationPosition::BottomLeft | NotificationPosition::BottomRight
+        ) {
+            popups.reverse();
+        }
         let all: Vec<_> = center.all().map(|entry| self.item(entry)).collect();
         drop(center);
 
@@ -206,7 +215,7 @@ impl Notifications {
         let picture = notification
             .image
             .as_ref()
-            .and_then(|image| self.pictures.notification(image));
+            .and_then(|image| self.pictures.picture(image));
         let actions: Vec<_> = notification
             .actions
             .iter()

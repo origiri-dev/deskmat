@@ -1,0 +1,87 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+// What has a level.
+export enum LevelKind { volume, microphone, brightness }
+
+export global AudioIcons {
+    public pure function output(volume: float, is-muted: bool) -> image {
+        is-muted || volume <= 0 ? TablerIcons.volume-off
+            : volume < 0.5 ? TablerIcons.volume-2
+            : TablerIcons.volume
+    }
+
+    public pure function input(is-muted: bool) -> image {
+        is-muted ? TablerIcons.microphone-off : TablerIcons.microphone
+    }
+}
+
+export component Percent inherits Text {
+    in property <float> level;
+
+    // As wide as the widest it shows, so that nothing moves.
+    width: 44px;
+    text: round(root.level * 100) + "%";
+    color: Tokens.on(Ground.overlay).text-secondary;
+    font-size: Tokens.font-size-small;
+    horizontal-alignment: right;
+    vertical-alignment: center;
+}
+
+// What a key just did to a level.
+export component LevelDisplay inherits Window {
+    title: "deskmat-osd";
+    no-frame: true;
+    background: transparent;
+
+    in property <LevelKind> kind;
+    in property <float> level;
+    // It is there, but does nothing.
+    in property <bool> is-off;
+
+    Overlay {
+        border-radius: Tokens.corner-radius-large;
+
+        HorizontalLayout {
+            padding-left: Tokens.spacing-large;
+            padding-right: Tokens.spacing-large;
+            spacing: Tokens.spacing-medium + Tokens.spacing-small;
+
+            VerticalLayout {
+                alignment: center;
+
+                Icon {
+                    width: 24px;
+                    height: 24px;
+                    source: root.kind == LevelKind.brightness ? TablerIcons.sun
+                        : root.kind == LevelKind.microphone ? AudioIcons.input(root.is-off)
+                        : AudioIcons.output(root.level, root.is-off);
+                    colorize: root.is-off ? Tokens.on(Ground.overlay).text-disabled : Tokens.accent;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Rectangle {
+                    height: Tokens.slider-track-height;
+                    border-radius: self.height / 2;
+                    background: Tokens.on(Ground.overlay).divider;
+
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(root.level, 0, 1);
+                        border-radius: self.height / 2;
+                        background: root.is-off ? Tokens.on(Ground.overlay).text-disabled : Tokens.accent;
+                    }
+                }
+            }
+
+            Percent {
+                level: root.level;
+            }
+        }
+    }
+}

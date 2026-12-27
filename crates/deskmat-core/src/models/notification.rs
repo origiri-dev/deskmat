@@ -1,7 +1,8 @@
 //! Desktop notification models.
 
-use std::path::PathBuf;
 use std::time::Duration;
+
+use crate::models::Picture;
 
 /// Urgency level for notifications.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,20 +23,6 @@ pub struct NotificationAction {
 /// The action a press on the notification itself runs.
 pub const DEFAULT_ACTION: &str = "default";
 
-/// The picture of a notification.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NotificationImage {
-    /// An icon name, to look up in the icon theme.
-    Icon(String),
-    File(PathBuf),
-    /// Straight RGBA, `width * height * 4` bytes.
-    Pixels {
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-    },
-}
-
 /// How long a popup stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Timeout {
@@ -50,7 +37,7 @@ pub enum Timeout {
 pub struct Notification {
     pub id: u32,
     pub app_name: String,
-    pub image: Option<NotificationImage>,
+    pub image: Option<Picture>,
     pub summary: String,
     /// Plain text: markup is already removed.
     pub body: String,

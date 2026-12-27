@@ -1,6 +1,5 @@
 //! Media players on the bus (MPRIS2): what they play, and controlling them.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -12,9 +11,10 @@ use tokio::time::{Instant as Deadline, timeout, timeout_at};
 use tracing::warn;
 use zbus::message::Type;
 use zbus::names::InterfaceName;
-use zbus::zvariant::{ObjectPath, OwnedValue, Value};
+use zbus::zvariant::{ObjectPath, Value};
 use zbus::{Connection, MatchRule, MessageStream, fdo};
 
+use crate::properties::{Properties, text};
 use crate::uri;
 
 const NAMES: &str = "org.mpris.MediaPlayer2";
@@ -29,8 +29,6 @@ const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 const BURST: Duration = Duration::from_millis(50);
 /// A player that takes longer is left out.
 const PATIENCE: Duration = Duration::from_millis(500);
-
-type Properties = HashMap<String, OwnedValue>;
 
 /// Report the players now and after every change, and carry out `commands`,
 /// until the bus or the shell goes.
@@ -210,15 +208,6 @@ fn read(
     })
 }
 
-fn text(properties: &Properties, name: &str) -> Option<String> {
-    match &**properties.get(name)? {
-        Value::Str(text) => Some(text.to_string()),
-        Value::ObjectPath(path) => Some(path.to_string()),
-        _ => None,
-    }
-    .filter(|text| !text.is_empty())
-}
-
 fn texts(properties: &Properties, name: &str) -> Vec<String> {
     match properties.get(name).map(|value| &**value) {
         Some(Value::Array(list)) => list
@@ -283,6 +272,8 @@ async fn perform(connection: &Connection, command: &PlayerCommand) -> zbus::Resu
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     fn properties(entries: Vec<(&str, Value<'_>)>) -> Properties {

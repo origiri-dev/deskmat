@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use deskmat_core::models::NotificationImage;
+use deskmat_core::models::Picture;
 use zbus::zvariant::{Structure, Value};
 
 use crate::uri;
 
 /// In the order the specification gives: pixels, a path, the application's icon.
-pub fn from_hints(hints: &HashMap<String, Value<'_>>, app_icon: &str) -> Option<NotificationImage> {
+pub fn from_hints(hints: &HashMap<String, Value<'_>>, app_icon: &str) -> Option<Picture> {
     let pixels = |name| match hints.get(name) {
         Some(Value::Structure(raw)) => from_pixels(raw),
         _ => None,
@@ -27,21 +27,21 @@ pub fn from_hints(hints: &HashMap<String, Value<'_>>, app_icon: &str) -> Option<
         .or_else(|| named("desktop-entry"))
 }
 
-fn from_name(name: &str) -> Option<NotificationImage> {
+fn from_name(name: &str) -> Option<Picture> {
     if name.is_empty() {
         return None;
     }
     Some(if let Some(path) = uri::file(name) {
-        NotificationImage::File(path)
+        Picture::File(path)
     } else if name.starts_with('/') {
-        NotificationImage::File(PathBuf::from(name))
+        Picture::File(PathBuf::from(name))
     } else {
-        NotificationImage::Icon(name.to_string())
+        Picture::Icon(name.to_string())
     })
 }
 
 /// `(width, height, rowstride, has_alpha, bits_per_sample, channels, data)`
-fn from_pixels(raw: &Structure<'_>) -> Option<NotificationImage> {
+fn from_pixels(raw: &Structure<'_>) -> Option<Picture> {
     let [
         Value::I32(width),
         Value::I32(height),
@@ -70,7 +70,7 @@ fn to_rgba(
     stride: usize,
     channels: usize,
     data: &[u8],
-) -> Option<NotificationImage> {
+) -> Option<Picture> {
     let row = width.checked_mul(channels)?;
     // Sizes come from the application: check them before trusting the data.
     let needed = height
@@ -87,7 +87,7 @@ fn to_rgba(
             rgba.push(pixel.get(3).copied().unwrap_or(255));
         }
     }
-    Some(NotificationImage::Pixels {
+    Some(Picture::Pixels {
         width: width as u32,
         height: height as u32,
         rgba,
@@ -103,7 +103,7 @@ mod tests {
         let data = [1, 2, 3, 0, 4, 5, 6];
         assert_eq!(
             to_rgba(1, 2, 4, 3, &data),
-            Some(NotificationImage::Pixels {
+            Some(Picture::Pixels {
                 width: 1,
                 height: 2,
                 rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
@@ -123,11 +123,8 @@ mod tests {
         assert_eq!(from_name(""), None);
         assert_eq!(
             from_name("file:///a/b.png"),
-            Some(NotificationImage::File("/a/b.png".into()))
+            Some(Picture::File("/a/b.png".into()))
         );
-        assert_eq!(
-            from_name("firefox"),
-            Some(NotificationImage::Icon("firefox".into()))
-        );
+        assert_eq!(from_name("firefox"), Some(Picture::Icon("firefox".into())));
     }
 }

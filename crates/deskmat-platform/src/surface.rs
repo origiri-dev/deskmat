@@ -32,24 +32,34 @@ pub struct SurfaceSpec {
     /// Space other windows leave free for it, without the margin on its own edge.
     pub exclusive_zone: i32,
     pub keyboard: KeyboardInteractivity,
+    /// Without it, presses go to what is below.
+    pub takes_pointer: bool,
     /// Pressing anywhere else asks the window to close.
     pub closes_on_outside_press: bool,
 }
 
+/// What a window is shown on.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Kind {
+    Layer(SurfaceSpec),
+    /// All of the output called so, while the session is locked.
+    Lock(String),
+}
+
 #[derive(Debug)]
 pub(crate) struct Shared {
-    pub spec: RefCell<SurfaceSpec>,
+    pub kind: RefCell<Kind>,
     pub shown: Cell<bool>,
 }
 
-/// Handle to a window's surface. Lives on the UI thread; clones refer to the same surface.
+/// Handle to a window's layer surface. Lives on the UI thread; clones refer to the same surface.
 #[derive(Debug, Clone)]
 pub struct Surface(pub(crate) Rc<Shared>);
 
 impl Surface {
-    pub(crate) fn new(spec: SurfaceSpec) -> Self {
+    pub(crate) fn new(kind: Kind) -> Self {
         Self(Rc::new(Shared {
-            spec: RefCell::new(spec),
+            kind: RefCell::new(kind),
             shown: Cell::new(false),
         }))
     }
@@ -57,12 +67,17 @@ impl Surface {
     /// Change the surface's description. A shown surface follows on the next
     /// turn of the event loop.
     pub fn update(&self, change: impl FnOnce(&mut SurfaceSpec)) {
-        change(&mut self.0.spec.borrow_mut());
+        if let Kind::Layer(spec) = &mut *self.0.kind.borrow_mut() {
+            change(spec);
+        }
     }
 
     /// The output its description names.
     pub fn output(&self) -> Option<String> {
-        self.0.spec.borrow().output.clone()
+        match &*self.0.kind.borrow() {
+            Kind::Layer(spec) => spec.output.clone(),
+            Kind::Lock(output) => Some(output.clone()),
+        }
     }
 
     /// Whether the window is shown.

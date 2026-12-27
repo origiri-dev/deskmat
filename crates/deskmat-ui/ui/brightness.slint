@@ -1,0 +1,78 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { Slider } from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { Percent } from "display.slint";
+
+// How bright the monitors are.
+export component BrightnessPanel inherits Window {
+    title: "deskmat-brightness-panel";
+    no-frame: true;
+    background: transparent;
+
+    in property <float> level;
+
+    callback level-changed(level: float);
+    callback stepped(up: bool);
+    callback close-requested();
+
+    public function take-focus() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-requested();
+            } else if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                root.stepped(false);
+            } else if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                root.stepped(true);
+            } else {
+                return reject;
+            }
+            accept
+        }
+
+        Overlay {
+            border-radius: Tokens.corner-radius-large;
+        }
+
+        HorizontalLayout {
+            padding-left: Tokens.spacing-medium + Tokens.spacing-small;
+            padding-right: self.padding-left;
+            spacing: Tokens.spacing-medium;
+
+            VerticalLayout {
+                alignment: center;
+
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    source: TablerIcons.sun;
+                    colorize: Tokens.accent;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Slider {
+                    ground: Ground.overlay;
+                    maximum: 1;
+                    // Dragging sets the value, which ends any binding of it,
+                    // so what the monitors report is put in instead.
+                    property <float> reported: root.level;
+                    init => { self.value = self.reported; }
+                    changed reported => { self.value = self.reported; }
+                    value-changed(level) => { root.level-changed(level); }
+                }
+            }
+
+            Percent {
+                level: root.level;
+            }
+        }
+    }
+}

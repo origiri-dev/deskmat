@@ -57,6 +57,7 @@ mkShell rec {
     fontconfig
     freetype
     fcitx5
+    linux-pam
 
     #== Graphics
     libGL
@@ -95,6 +96,7 @@ mkShell rec {
       pkgs.libGL
       pkgs.vulkan-loader
       pkgs.fcitx5
+      pkgs.linux-pam
       pkgs.stdenv.cc.cc.lib
     ]
     + ":/run/opengl-driver/lib";

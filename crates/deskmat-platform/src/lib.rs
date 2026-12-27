@@ -13,7 +13,7 @@ mod surface;
 mod text_input;
 mod window;
 
-pub use runtime::{ShellRuntime, Windows};
+pub use runtime::{Lock, ShellRuntime, Windows};
 pub use surface::{Margin, Surface, SurfaceSpec};
 
 pub use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};

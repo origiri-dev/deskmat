@@ -17,6 +17,8 @@ pub struct DesktopApp {
     pub icon: Option<String>,
     pub working_dir: Option<PathBuf>,
     pub terminal: bool,
+    /// What its windows call themselves, if that is not its id.
+    pub window_class: Option<String>,
     /// Other words it is found by: its untranslated name, generic name and keywords.
     pub keywords: Vec<String>,
 }
@@ -24,6 +26,32 @@ pub struct DesktopApp {
 /// Every application installed for the user, by name.
 pub fn scan_applications() -> Vec<DesktopApp> {
     scan_in(&application_dirs(), &languages())
+}
+
+/// The application whose windows call themselves `class`. The best match has
+/// that very name; many differ in case only, or have a longer name.
+pub fn find_by_class<'a>(apps: &'a [DesktopApp], class: &str) -> Option<&'a DesktopApp> {
+    if class.is_empty() {
+        return None;
+    }
+    let last = |name: &str| name.rsplit('.').next().unwrap_or_default().to_lowercase();
+    let lower = class.to_lowercase();
+    apps.iter()
+        .find(|app| app.id == class)
+        .or_else(|| {
+            apps.iter()
+                .find(|app| app.window_class.as_deref() == Some(class))
+        })
+        .or_else(|| {
+            apps.iter().find(|app| {
+                app.id.to_lowercase() == lower
+                    || app
+                        .window_class
+                        .as_ref()
+                        .is_some_and(|own| own.to_lowercase() == lower)
+            })
+        })
+        .or_else(|| apps.iter().find(|app| last(&app.id) == last(class)))
 }
 
 /// The application directories, most important first.
@@ -155,6 +183,7 @@ fn parse(id: &str, text: &str, languages: &[String]) -> Option<DesktopApp> {
         icon: get("Icon").map(unescape),
         working_dir: get("Path").map(|path| PathBuf::from(unescape(path))),
         terminal: is_set("Terminal"),
+        window_class: get("StartupWMClass").map(unescape),
         keywords,
     })
 }
@@ -231,6 +260,29 @@ Exec=files --new
         ] {
             assert_eq!(parse("a", text, &[]), None);
         }
+    }
+
+    #[test]
+    fn a_window_finds_its_application() {
+        let app = |id: &str, class: Option<&str>| DesktopApp {
+            id: id.into(),
+            window_class: class.map(String::from),
+            ..DesktopApp::default()
+        };
+        let apps = [
+            app("org.kde.dolphin", None),
+            app("code", Some("Code")),
+            app("firefox", None),
+            app("firefox-private", Some("firefox")),
+        ];
+        let found = |class| find_by_class(&apps, class).map(|app| app.id.as_str());
+        assert_eq!(found("org.kde.dolphin"), Some("org.kde.dolphin"));
+        assert_eq!(found("dolphin"), Some("org.kde.dolphin"));
+        assert_eq!(found("Code"), Some("code"));
+        assert_eq!(found("Firefox"), Some("firefox"));
+        assert_eq!(found("firefox"), Some("firefox"));
+        assert_eq!(found("gimp"), None);
+        assert_eq!(found(""), None);
     }
 
     #[test]

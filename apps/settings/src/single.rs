@@ -31,6 +31,6 @@ pub fn show_other() -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(HyprlandService::new().focus_window(APP_ID))
+        .block_on(HyprlandService::new().focus_application(APP_ID))
         .context("The settings are open already, but could not be brought to the front")
 }

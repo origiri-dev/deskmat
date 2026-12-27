@@ -2,31 +2,44 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::Result;
 use deskmat_core::config::LauncherConfig;
 use deskmat_platform::{
     Anchor, KeyboardInteractivity, Layer, Margin, Surface, SurfaceSpec, Windows,
 };
-use deskmat_services::apps::{DesktopApp, Usage, scan_applications, search};
+use deskmat_services::apps::{DesktopApp, search};
 use deskmat_ui::{AppItem, LauncherWindow};
-use slint::{ComponentHandle, ModelRc, VecModel};
-use tracing::{error, warn};
+use slint::{ComponentHandle, Timer, TimerMode};
 
-use crate::bars::{Opened, opened};
+use crate::applications::Applications;
+use crate::bars::{Opened, opened, rows};
 use crate::pictures::Pictures;
+use crate::shell;
+
+/// Between two icons that are loaded ahead, for whatever else there is to do.
+const PAUSE: Duration = Duration::from_millis(20);
 
 pub struct Launcher {
     pub window: LauncherWindow,
     surface: Surface,
-    apps: RefCell<Vec<DesktopApp>>,
-    usage: RefCell<Usage>,
+    applications: Rc<Applications>,
     max_results: Cell<usize>,
+    pinned: RefCell<Vec<String>>,
+    query: RefCell<String>,
     pictures: Rc<Pictures>,
+    /// Runs while icons are loaded ahead.
+    loading: Timer,
 }
 
 impl Launcher {
-    pub fn new(windows: &Windows, config: &LauncherConfig, pictures: Rc<Pictures>) -> Result<Self> {
+    pub fn new(
+        windows: &Windows,
+        config: &LauncherConfig,
+        applications: Rc<Applications>,
+        pictures: Rc<Pictures>,
+    ) -> Result<Self> {
         let spec = SurfaceSpec {
             namespace: "deskmat-launcher",
             layer: Layer::Overlay,
@@ -36,23 +49,51 @@ impl Launcher {
             margin: Margin::default(),
             exclusive_zone: 0,
             keyboard: KeyboardInteractivity::Exclusive,
+            takes_pointer: true,
             closes_on_outside_press: true,
         };
         let (window, surface) = windows.create(spec, LauncherWindow::new)?;
-        Ok(Self {
+        let launcher = Self {
             window,
             surface,
-            apps: RefCell::new(scan_applications()),
-            usage: RefCell::new(Usage::load()),
+            applications,
             max_results: Cell::new(config.max_results),
+            pinned: RefCell::new(config.pinned.clone()),
+            query: RefCell::default(),
             pictures,
-        })
+            loading: Timer::default(),
+        };
+        launcher.load_icons();
+        Ok(launcher)
+    }
+
+    /// Load the icons one by one, so that the first time it opens does not
+    /// have to wait for all of them.
+    fn load_icons(&self) {
+        let mut icons: Vec<String> = self
+            .applications
+            .all()
+            .iter()
+            .filter_map(|app| app.icon.clone())
+            .collect();
+        let pictures = Rc::clone(&self.pictures);
+        self.loading
+            .start(TimerMode::Repeated, PAUSE, move || match icons.pop() {
+                Some(icon) => {
+                    pictures.icon(&icon);
+                }
+                None => shell::with(|shell| shell.launcher.loading.stop()),
+            });
     }
 
     pub fn configure(&self, config: &LauncherConfig) {
         self.max_results.set(config.max_results);
         self.surface
             .update(|spec| spec.size = (config.width, config.height));
+        self.pinned.replace(config.pinned.clone());
+        if self.is_open() {
+            self.show();
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -63,15 +104,10 @@ impl Launcher {
         opened(&self.surface)
     }
 
-    pub fn app_count(&self) -> usize {
-        self.apps.borrow().len()
-    }
-
     pub fn open(&self, output: Option<&str>) -> Result<()> {
         self.surface
             .update(|spec| spec.output = output.map(String::from));
-        // Applications come and go while the shell runs.
-        self.apps.replace(scan_applications());
+        self.applications.refresh();
         self.window.invoke_start();
         self.window.show()?;
         Ok(())
@@ -83,31 +119,43 @@ impl Launcher {
     }
 
     pub fn search(&self, query: &str) {
-        let apps = self.apps.borrow();
-        let found: Vec<AppItem> = search(&apps, query, &self.usage.borrow())
-            .into_iter()
-            .take(self.max_results.get())
-            .map(|app| self.item(app))
-            .collect();
-        self.window.set_apps(ModelRc::new(VecModel::from(found)));
+        self.query.replace(query.to_string());
+        self.show();
         self.window.set_selected(0);
     }
 
-    pub fn launch(&self, id: &str) {
-        let apps = self.apps.borrow();
-        let Some(app) = apps.iter().find(|app| app.id == id) else {
-            return;
-        };
-        if let Err(error) = app.launch() {
-            error!("Failed to launch {}: {error:#}", app.name);
-            return;
+    /// The pinned ones as they are once `id` is pinned, or no longer is.
+    pub fn toggled(&self, id: &str) -> Vec<String> {
+        let mut pinned = self.pinned.borrow().clone();
+        match pinned.iter().position(|known| known == id) {
+            Some(index) => {
+                pinned.remove(index);
+            }
+            None => pinned.push(id.to_string()),
         }
-        if let Err(error) = self.usage.borrow_mut().launched(id) {
-            warn!("The launch is not remembered: {error:#}");
-        }
+        pinned
     }
 
-    fn item(&self, app: &DesktopApp) -> AppItem {
+    fn show(&self) {
+        let apps = self.applications.all();
+        let query = self.query.borrow();
+        let mut found = search(&apps, &query, &self.applications.usage());
+        let pinned = self.pinned.borrow();
+        let place = |app: &DesktopApp| pinned.iter().position(|id| *id == app.id);
+        if query.is_empty() {
+            // Stable: the others stay in the order they were found in.
+            found.sort_by_key(|app| place(app).unwrap_or(usize::MAX));
+        } else {
+            found.truncate(self.max_results.get());
+        }
+        let items = found
+            .into_iter()
+            .map(|app| self.item(app, place(app).is_some()))
+            .collect();
+        self.window.set_apps(rows(self.window.get_apps(), items));
+    }
+
+    fn item(&self, app: &DesktopApp, is_pinned: bool) -> AppItem {
         let icon = app
             .icon
             .as_deref()
@@ -118,6 +166,7 @@ impl Launcher {
             comment: app.comment.as_deref().unwrap_or_default().into(),
             has_icon: icon.is_some(),
             icon: icon.unwrap_or_default(),
+            is_pinned,
         }
     }
 }

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use deskmat_core::models::NotificationImage;
+use deskmat_core::models::Picture;
 use deskmat_services::icons::IconTheme;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
@@ -55,17 +55,18 @@ impl Pictures {
         cover
     }
 
-    pub fn notification(&self, image: &NotificationImage) -> Option<Image> {
-        match image {
-            NotificationImage::Icon(name) => self.icon(name),
-            NotificationImage::File(path) => load(path),
-            NotificationImage::Pixels {
+    pub fn picture(&self, picture: &Picture) -> Option<Image> {
+        match picture {
+            Picture::Icon(name) => self.icon(name),
+            Picture::File(path) => load(path),
+            Picture::Pixels {
                 width,
                 height,
                 rgba,
             } => Some(Image::from_rgba8(
                 SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba, *width, *height),
             )),
+            Picture::Encoded(data) => Image::load_from_data(data, None).ok(),
         }
     }
 }

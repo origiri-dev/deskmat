@@ -1,11 +1,11 @@
 //! The event loop: Wayland, Slint's timers, and work from other threads.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Instant;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use calloop::{EventLoop, ping};
 use calloop_wayland_source::WaylandSource;
 use slint::PlatformError;
@@ -13,8 +13,8 @@ use smithay_client_toolkit::reexports::client::Connection;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 
 use crate::slint_platform::{NextWindow, Proxy, ShellPlatform, Task};
-use crate::state::ShellState;
-use crate::surface::{Surface, SurfaceSpec};
+use crate::state::{Locking, ShellState};
+use crate::surface::{Kind, Surface, SurfaceSpec};
 use crate::window::ShellWindow;
 
 /// Gets the names of the outputs.
@@ -28,6 +28,25 @@ pub struct ShellRuntime {
     tasks: mpsc::Receiver<Task>,
     windows: Windows,
     outputs_changed: Option<OutputsChanged>,
+    lock: Option<Lock>,
+}
+
+/// The lock of the session. Lives on the UI thread.
+#[derive(Clone, Default)]
+pub struct Lock(Rc<LockShared>);
+
+#[derive(Default)]
+struct LockShared {
+    /// Called once when the session is locked.
+    on_locked: RefCell<Option<Box<dyn FnOnce()>>>,
+    ends: Cell<bool>,
+}
+
+impl Lock {
+    /// Unlock the session, which ends the event loop.
+    pub fn unlock(&self) {
+        self.0.ends.set(true);
+    }
 }
 
 /// Creates the shell's windows. Lives on the UI thread.
@@ -47,7 +66,26 @@ impl Windows {
         spec: SurfaceSpec,
         new: impl FnOnce() -> Result<C, PlatformError>,
     ) -> Result<(C, Surface)> {
-        let surface = Surface::new(spec);
+        self.create_on(Kind::Layer(spec), new)
+    }
+
+    /// Create a component like [`Self::create`] does, in a window that covers
+    /// the output called `output` while the session is locked.
+    pub fn create_lock<C>(
+        &self,
+        output: &str,
+        new: impl FnOnce() -> Result<C, PlatformError>,
+    ) -> Result<C> {
+        let (component, _) = self.create_on(Kind::Lock(output.to_string()), new)?;
+        Ok(component)
+    }
+
+    fn create_on<C>(
+        &self,
+        kind: Kind,
+        new: impl FnOnce() -> Result<C, PlatformError>,
+    ) -> Result<(C, Surface)> {
+        let surface = Surface::new(kind);
         let window = ShellWindow::new(surface.clone());
         *self.next.borrow_mut() = Some(Rc::clone(&window));
         let component = new()?;
@@ -98,6 +136,7 @@ impl ShellRuntime {
                 created: Rc::default(),
             },
             outputs_changed: None,
+            lock: None,
         })
     }
 
@@ -112,10 +151,41 @@ impl ShellRuntime {
         self.outputs_changed = Some(Box::new(changed));
     }
 
-    /// Run until the connection to the compositor ends.
+    /// Lock the session, and call `on_locked` once it is. If the compositor
+    /// refuses, [`Self::run`] fails.
+    pub fn lock_session(&mut self, on_locked: impl FnOnce() + 'static) -> Result<Lock> {
+        self.state.lock_session()?;
+        let lock = Lock::default();
+        lock.0.on_locked.replace(Some(Box::new(on_locked)));
+        self.lock = Some(lock.clone());
+        Ok(lock)
+    }
+
+    /// What the compositor said about the lock. Whether it is over.
+    fn follow_lock(&mut self) -> Result<bool> {
+        let Some(lock) = &self.lock else {
+            return Ok(false);
+        };
+        match self.state.locking() {
+            Locking::Refused => bail!("The compositor does not let the session be locked"),
+            Locking::Locked(_) => {
+                if let Some(on_locked) = lock.0.on_locked.take() {
+                    on_locked();
+                }
+            }
+            Locking::No | Locking::Asked(_) => {}
+        }
+        Ok(lock.0.ends.get() && self.state.unlock_session()?)
+    }
+
+    /// Run until the session it locked is unlocked, or the connection to the
+    /// compositor ends.
     pub fn run(mut self) -> Result<()> {
         loop {
             self.turn();
+            if self.follow_lock()? {
+                return Ok(());
+            }
             self.event_loop
                 .dispatch(
                     slint::platform::duration_until_next_timer_update(),

@@ -9,6 +9,7 @@ authors.workspace = true
 origiri-settings = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+time = { workspace = true }
 toml = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }

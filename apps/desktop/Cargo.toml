@@ -14,7 +14,6 @@ deskmat-ui = { workspace = true }
 
 slint = { workspace = true }
 tokio = { workspace = true }
-time = { workspace = true }
 clap = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

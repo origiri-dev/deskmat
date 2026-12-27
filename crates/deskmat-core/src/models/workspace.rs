@@ -9,8 +9,6 @@ pub struct Workspace {
     /// The output it is on.
     pub monitor: String,
     pub windows_count: u32,
-    /// The title of the window that has, or last had, the focus on it.
-    pub window_title: String,
     /// Its output shows it.
     pub is_shown: bool,
 }

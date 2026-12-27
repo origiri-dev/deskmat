@@ -1,0 +1,85 @@
+import { Tokens } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { Calendar } from "@origiri/widgets.slint";
+
+// The month, opened from the clock.
+export component CalendarPanel inherits Window {
+    title: "deskmat-calendar-panel";
+    no-frame: true;
+    background: transparent;
+
+    in property <int> today-year;
+    in property <int> today-month;
+    in property <int> today-day;
+    out property <length> content-width: calendar.width + Tokens.spacing-medium * 2;
+    out property <length> content-height: calendar.preferred-height + Tokens.spacing-medium * 2;
+
+    callback content-resized();
+    callback close-requested();
+
+    changed content-width => { root.content-resized(); }
+    changed content-height => { root.content-resized(); }
+
+    // Show today, with the keyboard.
+    public function start() {
+        root.show-today();
+        keys.focus();
+    }
+
+    function show-today() {
+        calendar.year = root.today-year;
+        calendar.month = root.today-month;
+        calendar.day = root.today-day;
+        calendar.reset-view();
+    }
+
+    function step(delta: int) {
+        // Elsewhere there is a choice of months or years.
+        if (calendar.mode == 0) {
+            calendar.step-month(delta);
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-requested();
+            } else if (event.text == Key.LeftArrow || event.text == Key.PageUp) {
+                root.step(-1);
+            } else if (event.text == Key.RightArrow || event.text == Key.PageDown) {
+                root.step(1);
+            } else if (event.text == Key.Home) {
+                root.show-today();
+            } else {
+                return reject;
+            }
+            accept
+        }
+
+        Overlay {
+            border-radius: Tokens.corner-radius-large;
+        }
+
+        TouchArea {
+            scroll-event(event) => {
+                if (event.delta-y == 0) {
+                    return reject;
+                }
+                root.step(event.delta-y > 0 ? -1 : 1);
+                accept
+            }
+
+            calendar := Calendar {
+                x: Tokens.spacing-medium;
+                y: Tokens.spacing-medium;
+                height: self.preferred-height;
+                cell-size: 36px;
+                // Sunday.
+                week-start: 6;
+                today-year: root.today-year;
+                today-month: root.today-month;
+                today-day: root.today-day;
+            }
+        }
+    }
+}

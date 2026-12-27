@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use deskmat_core::config::BarPosition;
-use deskmat_core::models::{NotificationImage, Playback, Player, PlayerAction, PlayerCommand};
+use deskmat_core::models::{Picture, Playback, Player, PlayerAction, PlayerCommand};
 use deskmat_platform::{Surface, Windows};
 use deskmat_ui::{MediaPanel, PlayerItem};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -189,8 +189,8 @@ impl Media {
             .as_ref()
             .and_then(|path| self.pictures.cover(path))
             .or_else(|| {
-                let icon = NotificationImage::Icon(player.icon.clone()?);
-                self.pictures.notification(&icon)
+                let icon = Picture::Icon(player.icon.clone()?);
+                self.pictures.picture(&icon)
             });
         let position = player.position_at(now);
         PlayerItem {

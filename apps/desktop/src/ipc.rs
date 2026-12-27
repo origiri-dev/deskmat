@@ -3,6 +3,7 @@
 use anyhow::anyhow;
 use deskmat_core::models::PlayerAction;
 use deskmat_ipc::{IpcCommand, IpcResponse, bind_listener, default_socket_path};
+use deskmat_ui::AudioKind;
 use tracing::{info, warn};
 
 use crate::shell::{Shell, on_ui};
@@ -41,7 +42,7 @@ fn run(shell: &Shell, command: &IpcCommand) -> IpcResponse {
             return IpcResponse::ShellStatus {
                 launcher_open: shell.launcher.is_open(),
                 notification_count: shell.notifications.count(),
-                app_count: shell.launcher.app_count(),
+                app_count: shell.applications.all().len(),
             };
         }
         IpcCommand::LauncherToggle if shell.launcher.is_open() => {
@@ -51,6 +52,25 @@ fn run(shell: &Shell, command: &IpcCommand) -> IpcResponse {
             now(shell.open_launcher(None), true)
         }
         IpcCommand::LauncherClose => now(shell.launcher.close(), false),
+        IpcCommand::VolumeUp => (shell.sound.step(true), "louder"),
+        IpcCommand::VolumeDown => (shell.sound.step(false), "quieter"),
+        IpcCommand::VolumeMute => (shell.sound.toggle_mute(AudioKind::Output), "toggled"),
+        IpcCommand::MicrophoneMute => (shell.sound.toggle_mute(AudioKind::Input), "toggled"),
+        IpcCommand::VolumePanelToggle if shell.sound.is_open() => now(shell.sound.close(), false),
+        IpcCommand::VolumePanelToggle => now(shell.open_sound(None), true),
+        IpcCommand::BrightnessUp => (shell.brightness.step(true), "brighter"),
+        IpcCommand::BrightnessDown => (shell.brightness.step(false), "darker"),
+        IpcCommand::BrightnessPanelToggle if shell.brightness.is_open() => {
+            now(shell.brightness.close(), false)
+        }
+        IpcCommand::BrightnessPanelToggle => {
+            // It stays closed without a monitor to set.
+            let result = shell.open_brightness(None);
+            now(result, shell.brightness.is_open())
+        }
+        IpcCommand::PowerMenuToggle if shell.power.is_open() => now(shell.power.close(), false),
+        IpcCommand::PowerMenuToggle => now(shell.open_power(None), true),
+        IpcCommand::Lock => (shell.lock(), "locking"),
         IpcCommand::MediaPanelToggle if shell.media.is_open() => now(shell.media.close(), false),
         IpcCommand::MediaPanelToggle => {
             // It stays closed while there is nothing to control.

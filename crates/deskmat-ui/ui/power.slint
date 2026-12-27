@@ -1,0 +1,211 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { Overlay } from "@origiri/paint/overlay.slint";
+import { Wash } from "@origiri/paint/wash.slint";
+import { KeyCap } from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+
+export enum PowerChoice { lock, suspend, reboot, log-out, shut-down, firmware }
+
+struct PowerItem {
+    choice: PowerChoice,
+    label: string,
+    // What it says while there is still time.
+    announcement: string,
+    icon: image,
+}
+
+component PowerButton inherits Wash {
+    in property <PowerItem> item;
+    in property <string> key;
+    in property <bool> is-waiting;
+
+    callback clicked();
+    callback pointed();
+
+    ground: Ground.overlay;
+    width: 128px;
+    height: 128px;
+    border-radius: Tokens.corner-radius-large;
+    pressed: touch.pressed;
+    accessible-role: button;
+    accessible-label: root.item.label;
+    accessible-action-default => { root.clicked(); }
+
+    KeyCap {
+        x: Tokens.spacing-medium;
+        y: Tokens.spacing-medium;
+        ground: Ground.overlay;
+        width: self.preferred-width;
+        compact: true;
+        label: root.key;
+    }
+
+    Icon {
+        x: round((parent.width - self.width) / 2 / 1px) * 1px;
+        y: 40px;
+        width: 36px;
+        height: 36px;
+        source: root.item.icon;
+        colorize: root.is-waiting ? Tokens.destructive : Tokens.accent;
+    }
+
+    Text {
+        x: Tokens.spacing-small;
+        y: 84px;
+        width: parent.width - Tokens.spacing-small * 2;
+        height: 32px;
+        text: root.item.label;
+        color: Tokens.text-primary;
+        font-size: Tokens.font-size-normal;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move) {
+                root.pointed();
+            }
+        }
+    }
+}
+
+// How to end the session. What is chosen waits, so that it can be called off.
+export component PowerMenu inherits Window {
+    title: "deskmat-power-menu";
+    no-frame: true;
+    background: transparent;
+
+    // Seconds there are to call it off.
+    in property <int> patience: 10;
+    out property <length> content-width: content.preferred-width;
+    out property <length> content-height: content.preferred-height;
+
+    callback confirmed(choice: PowerChoice);
+    callback close-requested();
+
+    private property <[PowerItem]> items: [
+        { choice: PowerChoice.lock, label: "Lock", icon: TablerIcons.lock },
+        { choice: PowerChoice.suspend, label: "Suspend", announcement: "Suspending", icon: TablerIcons.moon },
+        { choice: PowerChoice.reboot, label: "Reboot", announcement: "Rebooting", icon: TablerIcons.refresh },
+        { choice: PowerChoice.log-out, label: "Log out", announcement: "Logging out", icon: TablerIcons.logout },
+        { choice: PowerChoice.shut-down, label: "Shut down", announcement: "Shutting down", icon: TablerIcons.power },
+        { choice: PowerChoice.firmware, label: "Firmware setup", announcement: "Rebooting to the firmware setup", icon: TablerIcons.cpu },
+    ];
+    private property <int> selected: -1;
+    // The one that waits, or -1.
+    private property <int> waiting: -1;
+    private property <int> remaining;
+
+    // Begin with nothing chosen.
+    public function start() {
+        root.call-off();
+        root.selected = -1;
+        keys.focus();
+    }
+
+    // Whatever waits does not happen.
+    public function call-off() {
+        root.waiting = -1;
+    }
+
+    function choose(index: int) {
+        if (index < 0 || index >= root.items.length) {
+            return;
+        }
+        root.selected = index;
+        if (root.waiting == index || root.items[index].choice == PowerChoice.lock) {
+            // Once more, or nothing that has to be called off: it need not wait.
+            root.waiting = index;
+            root.confirm();
+        } else {
+            root.waiting = index;
+            root.remaining = root.patience;
+            // Count whole seconds from here.
+            countdown.restart();
+        }
+    }
+
+    function confirm() {
+        let choice = root.items[root.waiting].choice;
+        root.waiting = -1;
+        root.confirmed(choice);
+    }
+
+    function select(index: int) {
+        root.selected = Math.mod(index + root.items.length, root.items.length);
+    }
+
+    countdown := Timer {
+        interval: 1s;
+        running: root.waiting >= 0;
+        triggered => {
+            if (root.waiting >= 0) {
+                root.remaining -= 1;
+                if (root.remaining <= 0) {
+                    root.confirm();
+                }
+            }
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.waiting >= 0) {
+                    root.call-off();
+                } else {
+                    root.close-requested();
+                }
+            } else if (event.text == Key.LeftArrow || event.text == Key.Backtab) {
+                root.select(root.selected < 0 ? root.items.length - 1 : root.selected - 1);
+            } else if (event.text == Key.RightArrow || event.text == Key.Tab) {
+                root.select(root.selected + 1);
+            } else if ((event.text == Key.Return || event.text == Key.Space) && !event.repeat) {
+                root.choose(root.selected);
+            } else if (event.text.is-float() && !event.repeat) {
+                root.choose(event.text.to-float() - 1);
+            } else {
+                return reject;
+            }
+            accept
+        }
+
+        Overlay {
+            border-radius: Tokens.corner-radius-large;
+        }
+
+        content := VerticalLayout {
+            padding: Tokens.spacing-large;
+            spacing: Tokens.spacing-medium;
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+
+                for item[index] in root.items: PowerButton {
+                    item: item;
+                    key: index + 1;
+                    is-waiting: index == root.waiting;
+                    selected: index == root.waiting;
+                    highlighted: index == root.selected;
+                    clicked => { root.choose(index); }
+                    pointed => { root.selected = index; }
+                }
+            }
+
+            Text {
+                height: 24px;
+                text: root.waiting < 0 ? "Press a number, or Esc to close"
+                    : root.items[root.waiting].announcement + " in " + root.remaining + " s. Esc calls it off, once more does it now";
+                color: root.waiting < 0 ? Tokens.on(Ground.overlay).text-secondary : Tokens.text-primary;
+                font-size: Tokens.font-size-normal;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

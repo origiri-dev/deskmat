@@ -1,0 +1,20 @@
+[package]
+name = "deskmat-lock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+deskmat-core = { workspace = true }
+deskmat-platform = { workspace = true }
+deskmat-ui = { workspace = true }
+nix = { workspace = true }
+nonstick = { workspace = true }
+slint = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+zeroize = { workspace = true }

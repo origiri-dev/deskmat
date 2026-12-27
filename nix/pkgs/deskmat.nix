@@ -9,6 +9,7 @@
   freetype,
   wayland,
   libxkbcommon,
+  linux-pam,
 }:
 let
   commonArgs = {
@@ -17,9 +18,9 @@ let
     version = "0.1.0";
     strictDeps = true;
 
-    # The shell starts `deskmat-settings` from beside itself, and `deskmatctl`
-    # controls it: they belong together.
-    cargoExtraArgs = "--locked -p deskmat -p deskmat-settings -p deskmatctl";
+    # The shell starts `deskmat-settings` and `deskmat-lock` from beside
+    # itself, and `deskmatctl` controls it: they belong together.
+    cargoExtraArgs = "--locked -p deskmat -p deskmat-lock -p deskmat-settings -p deskmatctl";
 
     nativeBuildInputs = [ pkg-config ];
 
@@ -28,6 +29,7 @@ let
       freetype
       wayland
       libxkbcommon
+      linux-pam
     ];
   };
   cargoArtifacts = craneLib.buildDepsOnly commonArgs;
@@ -50,7 +52,7 @@ craneLib.buildPackage (
     # After the fixup phase, which drops paths that nothing links.
     postFixup = ''
       patchelf --add-rpath "${lib.makeLibraryPath openedLibraries}" \
-        $out/bin/deskmat $out/bin/deskmat-settings
+        $out/bin/deskmat $out/bin/deskmat-lock $out/bin/deskmat-settings
     '';
 
     meta = {

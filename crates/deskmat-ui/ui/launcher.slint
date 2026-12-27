@@ -1,6 +1,6 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import { Overlay } from "@origiri/paint/overlay.slint";
-import { SearchField } from "@origiri/widgets.slint";
+import { MenuItemKind, PopupMenu, SearchField } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
 
 export struct AppItem {
@@ -9,6 +9,101 @@ export struct AppItem {
     comment: string,
     icon: image,
     has-icon: bool,
+    is-pinned: bool,
+}
+
+// The application's icon, or a stand-in.
+component AppPicture inherits Rectangle {
+    in property <AppItem> app;
+
+    if root.app.has-icon: Image {
+        width: 100%;
+        height: 100%;
+        source: root.app.icon;
+        image-fit: contain;
+    }
+
+    if !root.app.has-icon: Icon {
+        width: 100%;
+        height: 100%;
+        source: TablerIcons.app-window;
+        colorize: Tokens.on(Ground.overlay).text-secondary;
+    }
+}
+
+// What a search found: the application and what it is.
+component AppRow inherits HorizontalLayout {
+    in property <AppItem> app;
+
+    padding-left: Tokens.spacing-medium;
+    padding-right: Tokens.spacing-medium;
+    spacing: Tokens.spacing-medium + Tokens.spacing-small;
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+
+        AppPicture {
+            width: 32px;
+            height: 32px;
+            app: root.app;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+
+        Text {
+            text: root.app.name;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-normal;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        if root.app.comment != "": Text {
+            text: root.app.comment;
+            color: Tokens.on(Ground.overlay).text-secondary;
+            font-size: Tokens.font-size-small;
+            overflow: elide;
+        }
+    }
+}
+
+// An application among all the others.
+component AppCell inherits Rectangle {
+    in property <AppItem> app;
+
+    AppPicture {
+        x: round((parent.width - self.width) / 2 / 1px) * 1px;
+        y: Tokens.spacing-medium;
+        width: 48px;
+        height: 48px;
+        app: root.app;
+    }
+
+    if root.app.is-pinned: Icon {
+        x: parent.width - self.width - Tokens.spacing-small;
+        y: Tokens.spacing-small;
+        width: 14px;
+        height: 14px;
+        source: TablerIcons.pinned;
+        colorize: Tokens.accent;
+    }
+
+    Text {
+        x: Tokens.spacing-small;
+        y: Tokens.spacing-medium + 48px;
+        width: parent.width - Tokens.spacing-small * 2;
+        height: parent.height - self.y;
+        text: root.app.name;
+        color: Tokens.text-primary;
+        font-size: Tokens.font-size-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
 }
 
 export component LauncherWindow inherits Window {
@@ -21,9 +116,18 @@ export component LauncherWindow inherits Window {
 
     callback search-changed(query: string);
     callback launch-requested(id: string);
+    callback pin-toggled(id: string);
     callback close-requested();
 
-    private property <length> row-height: 48px;
+    // Everything is in a grid; what a search found is in a list.
+    private property <bool> is-grid: field.text == "";
+    private property <int> columns: root.is-grid ? max(1, floor(list.width / 104px)) : 1;
+    private property <length> cell-width: list.width / root.columns;
+    private property <length> cell-height: root.is-grid ? 88px : 48px;
+    // The one the menu is about.
+    private property <AppItem> menu-app;
+    private property <length> menu-x;
+    private property <length> menu-y;
 
     // Start a new search.
     public function start() {
@@ -40,8 +144,18 @@ export component LauncherWindow inherits Window {
         root.selected = Math.mod(index + root.apps.length, root.apps.length);
         list.content-y = clamp(
             list.content-y,
-            list.height - (root.selected + 1) * root.row-height,
-            -root.selected * root.row-height);
+            list.height - (floor(root.selected / root.columns) + 1) * root.cell-height,
+            -floor(root.selected / root.columns) * root.cell-height);
+    }
+
+    // To the row below or above. In a grid it ends at the last one.
+    function select-row(delta: int) {
+        let next = root.selected + delta * root.columns;
+        if (!root.is-grid || (next >= 0 && next < root.apps.length)) {
+            root.select(next);
+        } else if (next > 0 && floor(root.selected / root.columns) < floor((root.apps.length - 1) / root.columns)) {
+            root.select(root.apps.length - 1);
+        }
     }
 
     function launch(index: int) {
@@ -71,11 +185,19 @@ export component LauncherWindow inherits Window {
                         root.close-requested();
                         return accept;
                     }
-                    if (event.text == Key.DownArrow || event.text == Key.Tab || (event.modifiers.control && event.text == "n")) {
+                    if (event.text == Key.DownArrow) {
+                        root.select-row(1);
+                        return accept;
+                    }
+                    if (event.text == Key.UpArrow) {
+                        root.select-row(-1);
+                        return accept;
+                    }
+                    if (event.text == Key.Tab || (event.modifiers.control && event.text == "n") || (root.is-grid && event.text == Key.RightArrow)) {
                         root.select(root.selected + 1);
                         return accept;
                     }
-                    if (event.text == Key.UpArrow || event.text == Key.Backtab || (event.modifiers.control && event.text == "p")) {
+                    if (event.text == Key.Backtab || (event.modifiers.control && event.text == "p") || (root.is-grid && event.text == Key.LeftArrow)) {
                         root.select(root.selected - 1);
                         return accept;
                     }
@@ -95,58 +217,22 @@ export component LauncherWindow inherits Window {
             list := Flickable {
                 visible: root.apps.length > 0;
                 vertical-stretch: root.apps.length > 0 ? 1 : 0;
-                content-height: root.apps.length * root.row-height;
+                content-height: ceil(root.apps.length / root.columns) * root.cell-height;
 
                 for app[index] in root.apps: Rectangle {
-                    y: index * root.row-height;
-                    width: list.width;
-                    height: root.row-height;
+                    x: Math.mod(index, root.columns) * root.cell-width;
+                    y: floor(index / root.columns) * root.cell-height;
+                    width: root.cell-width;
+                    height: root.cell-height;
                     border-radius: Tokens.corner-radius;
                     background: index == root.selected ? Tokens.on(Ground.overlay).selected : transparent;
 
-                    HorizontalLayout {
-                        padding-left: Tokens.spacing-medium;
-                        padding-right: Tokens.spacing-medium;
-                        spacing: Tokens.spacing-medium + Tokens.spacing-small;
+                    if root.is-grid: AppCell {
+                        app: app;
+                    }
 
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 0;
-
-                            if app.has-icon: Image {
-                                source: app.icon;
-                                width: 32px;
-                                height: 32px;
-                                image-fit: contain;
-                            }
-
-                            if !app.has-icon: Icon {
-                                source: TablerIcons.app-window;
-                                colorize: Tokens.on(Ground.overlay).text-secondary;
-                                width: 32px;
-                                height: 32px;
-                            }
-                        }
-
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-
-                            Text {
-                                text: app.name;
-                                color: Tokens.text-primary;
-                                font-size: Tokens.font-size-normal;
-                                font-weight: 600;
-                                overflow: elide;
-                            }
-
-                            if app.comment != "": Text {
-                                text: app.comment;
-                                color: Tokens.on(Ground.overlay).text-secondary;
-                                font-size: Tokens.font-size-small;
-                                overflow: elide;
-                            }
-                        }
+                    if !root.is-grid: AppRow {
+                        app: app;
                     }
 
                     TouchArea {
@@ -157,10 +243,43 @@ export component LauncherWindow inherits Window {
                             if (event.kind == PointerEventKind.move) {
                                 root.selected = index;
                             }
+                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                root.selected = index;
+                                root.menu-app = app;
+                                root.menu-x = self.absolute-position.x + self.mouse-x;
+                                root.menu-y = self.absolute-position.y + self.mouse-y;
+                                menu.show();
+                            }
                         }
                         clicked => { root.launch(index); }
                     }
                 }
+            }
+        }
+    }
+
+    menu := PopupMenu {
+        at-x: root.menu-x;
+        at-y: root.menu-y;
+        room: {
+            left: Tokens.spacing-small,
+            top: Tokens.spacing-small,
+            right: root.width - Tokens.spacing-small,
+            bottom: root.height - Tokens.spacing-small,
+        };
+        items: [
+            { kind: MenuItemKind.action, label: "Open", enabled: true },
+            {
+                kind: MenuItemKind.action,
+                label: root.menu-app.is-pinned ? "Unpin from the launcher" : "Pin to the launcher",
+                enabled: true,
+            },
+        ];
+        triggered(index) => {
+            if (index == 0) {
+                root.launch-requested(root.menu-app.id);
+            } else {
+                root.pin-toggled(root.menu-app.id);
             }
         }
     }
