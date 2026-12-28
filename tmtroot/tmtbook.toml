@@ -1,8 +1,8 @@
 [book]
 title = "deskmat docs"
-lang = "en"
-dest = "dist"
+lang  = "en"
+dest  = "dist"
 
 [build]
-base = "/deskmat"
+base  = "/deskmat"
 kinds = ["*", "!config", "!index"]

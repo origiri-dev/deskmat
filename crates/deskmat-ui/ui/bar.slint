@@ -601,7 +601,10 @@ component HorizontalBar inherits HorizontalLayout {
             for workspace in BarState.workspaces: WorkspaceButton {
                 workspace: workspace;
                 width: max(workspace.is-active ? 34px : 28px, self.name-width + Tokens.spacing-medium * 2);
-                animate width { duration: Tokens.anim-short * 1ms; easing: ease-out; }
+                animate width {
+                    duration: Tokens.anim-short * 1ms;
+                    easing: ease-out;
+                }
             }
         }
     }
@@ -705,7 +708,10 @@ component VerticalBar inherits VerticalLayout {
             for workspace in BarState.workspaces: WorkspaceButton {
                 workspace: workspace;
                 height: workspace.is-active ? 34px : 28px;
-                animate height { duration: Tokens.anim-short * 1ms; easing: ease-out; }
+                animate height {
+                    duration: Tokens.anim-short * 1ms;
+                    easing: ease-out;
+                }
             }
         }
     }

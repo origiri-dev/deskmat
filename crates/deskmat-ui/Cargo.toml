@@ -1,16 +1,16 @@
 [package]
-name = "deskmat-ui"
+name              = "deskmat-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-build = "build.rs"
+build             = "build.rs"
 
 [dependencies]
-deskmat-core = { workspace = true }
-origiri = { workspace = true }
+deskmat-core       = { workspace = true }
+origiri            = { workspace = true }
 origiri-appearance = { workspace = true }
-slint = { workspace = true }
+slint              = { workspace = true }
 # For its image decoders, which the embedded icons need.
 i-slint-core = { workspace = true }
 
@@ -19,4 +19,4 @@ origiri-theme = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }
-slint-build = { workspace = true }
+slint-build   = { workspace = true }

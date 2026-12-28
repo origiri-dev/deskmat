@@ -1,5 +1,5 @@
 [package]
-name = "deskmat-services"
+name              = "deskmat-services"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,16 +8,16 @@ authors.workspace = true
 [dependencies]
 deskmat-core = { workspace = true }
 # --- Crates ---
-directories = { workspace = true }
+anyhow            = { workspace = true }
+directories       = { workspace = true }
 freedesktop-icons = { workspace = true }
-i2cdev = { workspace = true }
-pulseaudio = { workspace = true }
-tokio = { workspace = true }
-tokio-util = { workspace = true }
-futures-util = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
-anyhow = { workspace = true }
-tracing = { workspace = true }
-zbus = { workspace = true }
+futures-util      = { workspace = true }
+i2cdev            = { workspace = true }
+pulseaudio        = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+thiserror         = { workspace = true }
+tokio             = { workspace = true }
+tokio-util        = { workspace = true }
+tracing           = { workspace = true }
+zbus              = { workspace = true }

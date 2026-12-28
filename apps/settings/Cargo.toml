@@ -1,26 +1,29 @@
 [package]
-name = "deskmat-settings"
+name              = "deskmat-settings"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-build = "build.rs"
+build             = "build.rs"
 
 [dependencies]
-anyhow = { workspace = true }
-clap = { workspace = true }
-deskmat-core = { workspace = true }
-deskmat-ipc = { workspace = true }
+anyhow           = { workspace = true }
+clap             = { workspace = true }
+deskmat-core     = { workspace = true }
+deskmat-ipc      = { workspace = true }
 deskmat-services = { workspace = true }
-origiri = { workspace = true }
+origiri          = { workspace = true }
 # For its image decoders, which the embedded icons need.
 i-slint-core = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-settings = { workspace = true }
 origiri-theme = { workspace = true }
-slint = { workspace = true, features = ["backend-winit-wayland", "renderer-software"] }
+slint = { workspace = true, features = [
+  "backend-winit-wayland",
+  "renderer-software",
+] }
 tokio = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }
-slint-build = { workspace = true }
+slint-build   = { workspace = true }

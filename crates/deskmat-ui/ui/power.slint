@@ -90,11 +90,36 @@ export component PowerMenu inherits Window {
 
     private property <[PowerItem]> items: [
         { choice: PowerChoice.lock, label: "Lock", icon: TablerIcons.lock },
-        { choice: PowerChoice.suspend, label: "Suspend", announcement: "Suspending", icon: TablerIcons.moon },
-        { choice: PowerChoice.reboot, label: "Reboot", announcement: "Rebooting", icon: TablerIcons.refresh },
-        { choice: PowerChoice.log-out, label: "Log out", announcement: "Logging out", icon: TablerIcons.logout },
-        { choice: PowerChoice.shut-down, label: "Shut down", announcement: "Shutting down", icon: TablerIcons.power },
-        { choice: PowerChoice.firmware, label: "Firmware setup", announcement: "Rebooting to the firmware setup", icon: TablerIcons.cpu },
+        {
+            choice: PowerChoice.suspend,
+            label: "Suspend",
+            announcement: "Suspending",
+            icon: TablerIcons.moon
+        },
+        {
+            choice: PowerChoice.reboot,
+            label: "Reboot",
+            announcement: "Rebooting",
+            icon: TablerIcons.refresh
+        },
+        {
+            choice: PowerChoice.log-out,
+            label: "Log out",
+            announcement: "Logging out",
+            icon: TablerIcons.logout
+        },
+        {
+            choice: PowerChoice.shut-down,
+            label: "Shut down",
+            announcement: "Shutting down",
+            icon: TablerIcons.power
+        },
+        {
+            choice: PowerChoice.firmware,
+            label: "Firmware setup",
+            announcement: "Rebooting to the firmware setup",
+            icon: TablerIcons.cpu
+        },
     ];
     private property <int> selected: -1;
     // The one that waits, or -1.
