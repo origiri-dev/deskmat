@@ -59,7 +59,13 @@ imports = [ inputs.deskmat.homeManagerModules.default ];
 programs.deskmat.enable = true;
 ```
 
-This installs the shell and starts it with the graphical session, as the user service `deskmat`.
+This installs the shell. Start it from Hyprland, so that it does not open in other sessions:
+
+```lua
+hl.on("hyprland.start", function() hl.exec_cmd("deskmat") end)
+```
+
+Or have it run as the user service `deskmat` in every graphical session, and started again if it fails, with `programs.deskmat.systemd.enable = true;`.
 
 ### The Lock Screen
 
