@@ -44,10 +44,18 @@ just check-fast
 cargo run -p deskmat
 ```
 
+### Run with Nix
+
+```bash
+nix run github:origiri-dev/deskmat
+```
+
+Builds of `main` for `x86_64-linux` are in the binary cache `origiri.cachix.org`, which the flake names. Nix asks once whether to trust it.
+
 ### Run with the Session (Home Manager)
 
 ```nix
-imports = [ inputs.deskmat.homeModules.default ];
+imports = [ inputs.deskmat.homeManagerModules.default ];
 programs.deskmat.enable = true;
 ```
 

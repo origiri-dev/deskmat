@@ -8,7 +8,10 @@ flake-parts.lib.mkFlake { inherit inputs; } {
     ./base.nix
   ];
 
-  flake.homeModules.default = import ./home-module.nix self;
+  flake.homeManagerModules = rec {
+    deskmat = import ./home-module.nix self;
+    default = deskmat;
+  };
 
   perSystem =
     { pkgs, craneLib, ... }:

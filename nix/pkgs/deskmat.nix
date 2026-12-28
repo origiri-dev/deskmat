@@ -13,9 +13,18 @@
 }:
 let
   commonArgs = {
-    src = ../..;
+    # Only what the build reads, so that nothing else makes it anew.
+    src = lib.fileset.toSource {
+      root = ../..;
+      fileset = lib.fileset.unions [
+        ../../Cargo.toml
+        ../../Cargo.lock
+        ../../apps
+        ../../crates
+      ];
+    };
     pname = "deskmat";
-    version = "0.1.0";
+    inherit ((lib.importTOML ../../Cargo.toml).workspace.package) version;
     strictDeps = true;
 
     # The shell starts `deskmat-settings` and `deskmat-lock` from beside
@@ -57,6 +66,7 @@ craneLib.buildPackage (
 
     meta = {
       description = "The origiri desktop shell for Hyprland";
+      homepage = "https://github.com/origiri-dev/deskmat";
       mainProgram = "deskmat";
       license = with lib.licenses; [
         mit
