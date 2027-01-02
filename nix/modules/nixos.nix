@@ -36,6 +36,10 @@ in
 
     systemd.user.services.deskmat = lib.mkIf cfg.systemd.enable {
       description = "deskmat desktop shell";
+      # Keep the PATH imported into the user manager so the launcher can start
+      # apps from the user and system profiles instead of NixOS's coreutils-only
+      # default service PATH.
+      enableDefaultPath = false;
       wantedBy = [ "graphical-session.target" ];
       partOf = [ "graphical-session.target" ];
       after = [ "graphical-session.target" ];
