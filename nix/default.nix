@@ -9,7 +9,12 @@ flake-parts.lib.mkFlake { inherit inputs; } {
   ];
 
   flake.homeManagerModules = rec {
-    deskmat = import ./home-module.nix self;
+    deskmat = import ./modules/home-manager.nix self;
+    default = deskmat;
+  };
+
+  flake.nixosModules = rec {
+    deskmat = import ./modules/nixos.nix self;
     default = deskmat;
   };
 
